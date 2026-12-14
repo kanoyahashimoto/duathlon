@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<title>デュアスロン計測</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="デュアスロン計測">
+<meta name="claude:search" content="デュアスロン（ラン・バイク・ラン）専用のタイム計測・結果集計アプリ。大きなLAPボタンと音声で選手の通過を記録し、周回・トランジション・バイクのロスタイム（停止・発進）を自動集計して順位表を作る。複数のスマホで同じレースを同期して使える。ストップウォッチ、ラップタイマー、レース計測システムに近い。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Noto+Sans+JP:wght@500;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0f12);--ink:light-dark(#0a0a0b,#f3f4f6);--mute:light-dark(#5b6069,#9aa1ad);--line:light-dark(#d9dce1,#2a2f37);--tile:light-dark(#eef0f3,#1a1e24);--bar:#0b0b0c;--acc:#ff4d00;--stop:#e0102b;--go:#00a04a;--warn:#f5a400;--r1:#1f5eff;--bk:#ff4d00;--r2:#7a2cff;--tr:#6b7280;--num:"Barlow Condensed","Noto Sans JP",system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans JP",system-ui,-apple-system,"Hiragino Sans",sans-serif;overflow-x:clip;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+input,select,textarea{font-size:16px;-webkit-user-select:text;user-select:text}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#top{position:sticky;top:0;z-index:20;background:var(--bar);color:#fff;padding:calc(env(safe-area-inset-top) + 6px) 12px 8px;border-bottom:4px solid var(--acc)}
+#top .row{display:flex;align-items:center;gap:8px}
+#raceName{font-weight:800;font-size:14px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:16px;background:#24262b;color:#fff;font-size:13px;font-weight:800;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:#888;flex:none}
+.dot.ok{background:#16d46b}.dot.busy{background:var(--warn)}.dot.err{background:var(--stop)}
+#clock{white-space:nowrap;overflow:hidden;font:800 clamp(46px,14.5vw,96px)/0.95 var(--num);letter-spacing:.5px;font-variant-numeric:tabular-nums;margin-top:4px}
+#clock small{font-size:.42em;color:#bbb}
+#clockSub{font-size:13px;color:#c9ccd2;display:flex;gap:10px;flex-wrap:wrap}
+#mic{height:44px;min-width:44px;padding:0 12px;border-radius:22px;background:#24262b;color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;gap:6px}
+#mic svg{width:20px;height:20px}
+#mic.on{background:var(--go)}#mic.err{background:var(--stop)}#mic.na{opacity:.45}
+#mic.on svg{animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.35}}
+#vbar{display:none;margin-top:6px;background:#17191d;border-radius:10px;padding:0 10px;font-size:14px;height:36px;line-height:36px;white-space:nowrap;overflow:hidden}
+#vbar>div{overflow:hidden;text-overflow:ellipsis}#vbar .p:empty{display:none}#vbar .p:not(:empty)+div{display:none}
+#vbar.show{display:block}
+#vbar .p{color:#9fe8bd}#vbar .chipv{display:inline-block;margin:2px 4px 0 0;padding:0 8px;border-radius:10px;background:#2c3038;font-size:13px}
+#vbar .chipv.ng{background:#5a1420}
+</style>
+<header id="top">
+  <div class="row">
+    <span id="raceName">デュアスロン計測</span>
+    <button class="chip" id="roleChip" aria-label="担当を変える">A メイン</button>
+    <button class="chip" id="syncChip" aria-label="同期の状態"><span class="dot" id="syncDot"></span><span id="syncTxt">端末内</span></button>
+  </div>
+  <div class="row" style="align-items:flex-end">
+    <div style="flex:1">
+      <div id="clock">0:00:00<small>.0</small></div>
+      <div id="clockSub"><span id="clockState">スタート前</span><span id="clockInfo"></span></div>
+    </div>
+    <button id="mic" aria-label="音声入力"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1a7 7 0 0 0 6-6.9z"/></svg><span id="micTxt">音声</span></button>
+  </div>
+  <div id="vbar"><div id="vPartial" class="p"></div><div id="vLast"></div></div>
+</header>
+
+<style>
+main{padding:10px 10px calc(84px + env(safe-area-inset-bottom))}
+.view{display:none}.view.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#gMain.big{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#gMain.big .tile{min-height:104px}#gMain.big .tile .nm{font-size:clamp(24px,7vw,32px)}#gMain.big .tile .st{font-size:18px}
+.tile{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;min-height:70px;padding:8px 9px 7px 13px;border-radius:12px;background:var(--tile);text-align:left;overflow:hidden;border:2px solid transparent}
+.tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--tr)}
+.tile[data-seg=run1]::before{background:var(--r1)}.tile[data-seg=bike]::before{background:var(--bk)}.tile[data-seg=run2]::before{background:var(--r2)}.tile[data-seg=fin]::before{background:repeating-linear-gradient(0deg,#000 0 6px,#fff 6px 12px)}
+.tile .bib{font:800 13px/1 var(--num);color:var(--mute)}
+.tile .nm{font-weight:800;font-size:clamp(17px,5vw,22px);line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tile .st{font:800 15px/1.1 var(--num);letter-spacing:.3px}
+.tile .sub{font:600 13px/1.1 var(--num);color:var(--mute);font-variant-numeric:tabular-nums}
+.tile:active{transform:scale(.97)}
+.tile.flash{animation:fl .5s}
+@keyframes fl{0%{background:var(--acc);color:#fff}}
+.tile.dnf{opacity:.45}.tile.dnf .nm{text-decoration:line-through}
+.tile.dim{opacity:.4}
+.tile.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.tile.stopped{background:var(--stop);color:#fff}.tile.stopped .sub,.tile.stopped .bib{color:#ffe0e4}
+.tile.stopped .st{font-size:26px}
+.hint{font-size:13px;color:var(--mute);margin:8px 2px 6px;display:flex;justify-content:space-between;gap:8px}
+.hint b{color:var(--ink)}
+#queue{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;min-height:44px;align-items:center}
+.q{flex:none;height:40px;padding:0 12px;border-radius:20px;background:var(--warn);color:#111;font:800 16px/40px var(--num)}
+.q.first{box-shadow:0 0 0 3px var(--ink) inset}
+.qempty{font-size:13px;color:var(--mute)}
+#lapWrap{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:15;padding:8px 10px;background:linear-gradient(transparent,var(--bg) 30%)}
+#lapRow{display:flex;gap:8px}
+#lap{flex:1;height:min(19vh,140px);border-radius:18px;background:var(--acc);color:#fff;font:800 clamp(44px,14vw,72px)/1 var(--num);letter-spacing:2px;box-shadow:0 6px 0 #b33500}
+#lap:active{transform:translateY(4px);box-shadow:0 2px 0 #b33500}
+#lap small{display:block;font:800 14px/1.4 "Noto Sans JP",sans-serif;letter-spacing:0}
+#lap.start{background:var(--go);box-shadow:0 6px 0 #006b31;position:relative;overflow:hidden}
+#lap.start i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.35)}
+#undo{width:84px;border-radius:18px;background:var(--tile);font-weight:800;font-size:15px}
+#mainPad{height:calc(min(19vh,140px) + 24px)}
+</style>
+<style>#demoBar{display:none;align-items:center;gap:8px;padding:8px 12px;background:var(--warn);color:#111;font-size:14px;font-weight:800}#demoBar.on{display:flex}#demoBar span{flex:1}#demoBar button{height:40px;padding:0 12px;border-radius:10px;background:#111;color:#fff;font-weight:800;font-size:14px}</style>
+<div id="demoBar"><span>前回大会の再現データを表示中</span><button id="goLive">本番のレースを作る</button></div>
+<main>
+<section class="view on" id="v-main">
+  <div class="hint"><button id="myBtn" style="font-weight:800;color:var(--acc);font-size:14px;height:32px">担当：全員 ▾</button><span>名前待ち <b id="qn">0</b>　<span id="tapMode">選手タップ＝通過を記録</span></span></div>
+  <div id="queue"></div>
+  <div class="grid" id="gMain"></div>
+  <div class="hint"><span>長押しで選手メニュー（DNF・追加・修正）</span></div>
+  <div id="mainPad"></div>
+</section>
+
+<style>
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--tile);border-radius:14px;padding:4px;margin-bottom:6px}
+.seg button{height:48px;border-radius:11px;font-weight:800;font-size:18px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+#laneRow{display:flex;gap:6px;padding-top:8px}
+#newStop{flex:0 0 calc((100% - 30px)/6);min-width:54px;display:flex;flex-direction:column;align-items:center}
+#newStop .lb{border:4px solid var(--stop);background:light-dark(#ffe9ec,#3a1218);color:var(--stop);font-size:16px}
+#newStop .tip{margin-top:6px;font-size:12px;font-weight:800;color:var(--stop);text-align:center;line-height:1.3}
+#lanes{flex:1;display:flex;gap:8px;overflow-x:auto;padding:8px 8px 0 10px;margin-top:-8px}
+.lane{flex:0 0 calc((100% - 24px)/5);min-width:54px;display:flex;flex-direction:column;align-items:center;scroll-snap-align:start}
+.lb{width:100%;aspect-ratio:1;border-radius:50%;border:3px dashed light-dark(#b9bec6,#4a515c);background:var(--tile);color:var(--mute);font:800 15px/1 "Noto Sans JP",sans-serif;touch-action:manipulation}
+.lb:active{transform:scale(.92)}
+.lane.ph .lb{visibility:hidden}
+.lane.on .lb{border:0;background:var(--c,var(--stop));color:#fff;font:800 19px/1 var(--num);box-shadow:0 0 0 4px light-dark(#fff,#0d0f12),0 0 0 7px var(--c,var(--stop))}
+.ln{height:34px;margin-top:6px;width:100%;padding:0 4px;border-radius:10px;font-size:13px;font-weight:800;border:2px solid #111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;visibility:hidden}
+.lane.on .ln{visibility:visible;background:var(--warn);color:#111}
+.lane.on .ln.set{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.trk{position:relative;width:100%;height:clamp(110px,19vh,190px);margin-top:4px}
+.trk::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:4px;margin-left:-2px;border-radius:2px;background:repeating-linear-gradient(var(--line) 0 6px,transparent 6px 12px)}
+.lane.on .trk::before{background:linear-gradient(var(--c,var(--stop)) var(--p,0%),var(--line) var(--p,0%))}
+.dot{position:absolute;left:50%;top:0;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:var(--c,var(--stop));border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);display:none}
+.lane.on .dot{display:block}
+.scale{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:2px 2px 0}
+#allGo{width:100%;height:76px;border-radius:18px;background:var(--go);color:#fff;font:800 30px/1 "Noto Sans JP",sans-serif;margin-top:8px;box-shadow:0 5px 0 #006b31}
+#allGo:active{transform:translateY(3px);box-shadow:0 2px 0 #006b31}
+#allGo:disabled{opacity:.35;box-shadow:none}
+#allGo small{display:block;font-size:13px;font-weight:500;margin-top:4px}
+#lq{display:flex;flex-direction:column;gap:6px;min-height:44px}
+.lc{display:grid;grid-template-columns:minmax(0,1fr) 5.2em 6.5em;align-items:center;gap:8px;min-height:52px;padding:6px 12px;border-radius:12px;background:var(--tile);text-align:left}
+.lc.un{background:var(--warn);color:#111}
+.lc .w{font:800 17px/1.15 var(--num)}.lc .w small{display:block;font:600 12px/1.3 "Noto Sans JP",sans-serif;opacity:.75}
+.lc .d{font:800 20px/1 var(--num);text-align:right}
+.lc .n{font-weight:800;font-size:15px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lossSum summary{font-weight:800;padding:10px 2px;cursor:pointer}
+</style>
+<section class="view" id="v-loss">
+  <div class="seg" id="pointSeg"><button data-p="near">手前</button><button data-p="far">奥</button></div>
+  <div class="hint"><span>止まったら<b>左端の「停止」</b>を押す。新しいロスほど左、古いほど右へ流れます。誰かは後で<b>「誰？▾」</b>（複数OK）</span><span>停止中 <b id="stopN">0</b>人</span></div>
+  <div id="laneRow"><div id="newStop"><button class="lb" id="nsBtn">停止</button><div class="tip">ここを<br>押す</div></div><div id="lanes"></div></div>
+  <div class="scale"><span>↓ 止まっている時間（下端＝60秒）</span><span>色の丸を押す＝その組だけ発進</span></div>
+  <button id="allGo" disabled>一斉発進<small>止まっている全員を同じ時刻で終了</small></button>
+  <div class="hint" style="margin-top:14px"><span>ロスの記録（新しい順）・名前待ち <b id="lqn">0</b>　<small>名前を言うか、タップで選手を選ぶ</small></span><button id="lossUndo" style="font-weight:800;color:var(--acc);height:36px">1つ取り消す</button></div>
+  <div id="lq"></div>
+  <button class="btn pri" id="recOpen" style="width:100%;margin-top:12px;height:52px">あとでまとめて照合（名前待ち <span id="recN">0</span> 件）</button>
+  <button class="btn" id="lossReset" style="width:100%;margin-top:12px;border:2px solid var(--stop);color:var(--stop);background:transparent">この地点（<span id="lrPt">手前</span>）のロスを全部リセット</button>
+  <details id="lossSum"><summary>選手別のロス合計</summary><div class="scroll" id="lossTbl"></div></details>
+</section>
+
+<style>
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
+.tabs button{flex:none;height:40px;padding:0 14px;border-radius:20px;background:var(--tile);font-weight:800;font-size:14px}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+.warn{border-left:6px solid var(--warn);background:light-dark(#fff6e0,#2a2310);padding:8px 10px;border-radius:8px;margin-bottom:10px;font-size:14px}
+.warn li{margin-left:-14px}
+.ok{border-left-color:var(--go);background:light-dark(#e6f7ee,#10261a)}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th{font-size:12px;color:var(--mute);font-weight:800;text-align:right;padding:6px 6px;border-bottom:2px solid var(--ink);white-space:nowrap}
+td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-family:var(--num);font-size:17px}
+td.n,th.n{text-align:left;font-family:"Noto Sans JP",sans-serif;font-size:15px;font-weight:800}
+td.rk{font-weight:800;text-align:center;width:2.4em}
+td.tot{color:var(--acc);font-weight:800}
+tr.dnf td{color:var(--mute)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.btn{height:44px;padding:0 16px;border-radius:12px;background:var(--tile);font-weight:800;font-size:15px}
+.btn.pri{background:var(--acc);color:#fff}.btn.red{background:var(--stop);color:#fff}
+#resTitle{font-size:28px;line-height:1.1;font-weight:800;margin:4px 0 10px}
+#resBox{background:var(--bg);padding:4px}
+</style>
+<section class="view" id="v-res">
+  <div class="tabs" id="resTabs"></div>
+  <div id="resWarn"></div>
+  <div id="resBox"><div id="resTitle"></div><div class="scroll" id="resTable"></div></div>
+  <div class="acts">
+    <button class="btn" id="exCopy">表をコピー</button>
+    <button class="btn" id="exCsv">CSV</button>
+    <button class="btn pri" id="exXlsx">Excel（全表）</button>
+    <button class="btn" id="exPng">画像</button>
+  </div>
+  <p class="hint" id="exNote"></p>
+</section>
+
+<style>
+.log{list-style:none;margin:0;padding:0}
+.log li{display:grid;grid-template-columns:5.6em minmax(0,1fr) auto;gap:8px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line)}
+.log .tm{font:800 17px var(--num)}
+.log .what{font-size:14px}
+.log .what small{color:var(--mute)}
+.log li.v{opacity:.4;text-decoration:line-through}
+.log button{height:38px;padding:0 12px;border-radius:10px;background:var(--tile);font-weight:800;font-size:13px}
+</style>
+<section class="view" id="v-log">
+  <div class="tabs" id="logTabs"><button data-f="all" class="on">すべて</button><button data-f="pass">通過</button><button data-f="loss">ロス</button><button data-f="mine">この端末</button></div>
+  <div class="acts" style="margin:0 0 8px"><button class="btn" id="addPass">＋ 計測漏れを追加</button></div>
+  <ul class="log" id="logList"></ul>
+</section>
+
+<style>
+.card{background:var(--tile);border-radius:14px;padding:12px;margin-bottom:12px}
+.card h3{margin:0 0 8px;font-size:17px}
+.f{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}
+.f label{font-size:14px;color:var(--mute);min-width:6em}
+.f input,.f select{height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px}
+.f input[type=number]{width:5.5em}
+.rosx{display:grid;grid-template-columns:3.4em minmax(0,7em) minmax(0,1fr) 40px;gap:6px;align-items:center;margin:4px 0}
+.ros input{height:42px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;width:100%}
+.ros button{height:40px;border-radius:8px;background:var(--bg);font-weight:800}
+.code{font:800 44px/1 var(--num);letter-spacing:6px}
+#qr{background:#fff;padding:10px;border-radius:10px;display:inline-block;margin-top:8px}
+#qr:empty{display:none}
+.small{font-size:13px;color:var(--mute)}
+.card .btn:not(.pri):not(.red){background:var(--bg);border:1px solid var(--line)}
+</style>
+<section class="view" id="v-set">
+  <div class="card" id="rosterCard">
+    <h3>選手名簿 <span class="small" id="rosN"></span></h3>
+    <p class="small"><b>1行に1人</b>、上から順に入力します。番号は上から 1, 2, 3… と自動で付きます。</p>
+    <textarea id="rosText" rows="10" spellcheck="false" autocomplete="off" placeholder="例（1行に1人）&#10;こまた&#10;たまい&#10;小林, こばやし, こばちゃん&#10;12 おおしろ" style="width:100%;border:2px solid var(--line);border-radius:12px;background:var(--bg);padding:10px 12px;font-size:18px;line-height:1.6"></textarea>
+    <div class="acts"><button class="btn pri" id="rosSave">名簿を保存</button><button class="btn" id="rosClear">全部消す</button></div>
+    <p class="small">・カンマ（,）の後ろに読みやあだ名を書くと、音声でその呼び方でも認識します。漢字の名前は、ひらがなの読みを付けるのがおすすめです。<br>・「12 おおしろ」のように先頭に数字を書くと、その番号（ゼッケン）になります。「12番」と言っても認識します。<br>・1文字の名前（例：ゆ）は聞き取りにくいので、「ゆ, ゆーさん」のように呼び名を足してください。</p>
+  </div>
+  <div class="card">
+    <h3>レース共有</h3>
+    <div class="f"><span class="code" id="codeBig">----</span><span class="small" id="codeNote"></span></div>
+    <div id="qr"></div>
+    <div class="acts"><button class="btn" id="copyLink">参加リンクをコピー</button><button class="btn" id="showQr">QRコード</button><button class="btn" id="joinBtn">コードで参加</button><button class="btn" id="newRace">新しいレース</button></div>
+    <p class="small" id="peerInfo"></p>
+  </div>
+  <div class="card">
+    <h3>この端末の担当</h3>
+    <div class="f" id="roleSel"></div>
+    <div class="acts"><button class="btn" id="mySet">測る選手を選ぶ</button><span class="small" id="myNote"></span></div>
+  </div>
+  <div class="card">
+    <h3>レース設定（全端末で共有）</h3>
+    <div class="f"><label>大会名</label><input id="cName" style="flex:1"></div>
+    <div class="f"><label>Run1 周回</label><input type="number" min="1" max="50" id="cL1"><label style="min-width:0">Bike</label><input type="number" min="1" max="99" id="cL2"><label style="min-width:0">Run2</label><input type="number" min="1" max="50" id="cL3"></div>
+    <div class="f"><label>最短ラップ</label><input type="number" min="0" max="600" id="cMin"><span class="small">秒より短い同じ選手の連続通過は重複として防ぐ</span></div>
+    <div class="acts"><button class="btn pri" id="saveCfg">設定を保存</button></div>
+  </div>
+  <div class="card">
+    <h3>音声</h3>
+    <p class="small" id="voiceInfo"></p>
+    <div class="f"><label>遅延補正</label><input type="number" step="0.1" min="0" max="3" id="lagIn"><span class="small">秒（音声だけで記録した時刻から引く）</span></div>
+    <div class="f"><label><input type="checkbox" id="autoMic" style="width:22px;height:22px;vertical-align:middle"> ボタンでマイク自動ON</label><input type="number" min="5" max="300" id="micOff"><span class="small">秒、名前待ちが無ければ自動OFF</span></div>
+    <div class="acts"><button class="btn" id="calib">遅延を測る</button><button class="btn" id="vTest">認識テスト</button></div>
+  </div>
+  <div class="card">
+    <h3>データ</h3>
+    <p class="small" id="clockNote"></p>
+    <div class="acts"><button class="btn" id="exportJson">端末データをコピー</button><button class="btn" id="importJson">データを取り込む</button><button class="btn" id="demo">前回大会で試す（デモ）</button></div>
+    <div class="acts"><button class="btn red" id="resetBtn">計測リセット</button></div>
+    <p class="small">リセットは名簿・周回数・設定・共有ルームを残して、計測記録だけを消します（消す前の記録はこの端末に1世代保存）。</p>
+  </div>
+</section>
+</main>
+
+<style>
+#nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bar);padding-bottom:env(safe-area-inset-bottom)}
+#nav button{height:64px;color:#9da3ad;font-weight:800;font-size:14px;position:relative}
+#nav button.on{color:#fff}
+#nav button.on::after{content:"";position:absolute;left:25%;right:25%;top:0;height:4px;background:var(--acc)}
+#nav .badge{position:absolute;top:8px;right:14%;min-width:18px;height:18px;border-radius:9px;background:var(--warn);color:#111;font-size:11px;line-height:18px}
+#nav .badge:empty{display:none}
+#toast{position:fixed;left:50%;bottom:calc(240px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;background:#111;color:#fff;padding:10px 16px;border-radius:12px;font-weight:800;font-size:15px;max-width:92vw;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+#modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center}
+#modal.on{display:flex}
+#sheet{width:100%;max-width:560px;max-height:88vh;overflow:auto;background:var(--bg);border-radius:18px 18px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom))}
+#sheet h2{margin:0 0 8px;font-size:22px}
+#sheet .grid .tile{min-height:60px}
+</style>
+<nav id="nav">
+  <button data-v="main">計測</button><button data-v="loss">ロス</button><button data-v="res">結果<span class="badge" id="warnBadge"></span></button><button data-v="log">履歴</button><button data-v="set">設定</button>
+</nav>
+<div id="lapWrap"><div id="lapRow"><button id="undo">取消</button><button id="lap">LAP</button></div></div>
+<div id="toast"></div>
+<div id="modal"><div id="sheet"></div></div>
+
+<script>
+{
+// ================= 基本ユーティリティ =================
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rnd=(n,a='abcdefghijkmnpqrstuvwxyz23456789')=>{let s='';for(const x of crypto.getRandomValues(new Uint8Array(n)))s+=a[x%a.length];return s};
+const newCode=()=>rnd(4,'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const SHARE_URL='';
+// ===== Firebase の設定（Firebaseコンソール「プロジェクトの設定 → マイアプリ」の firebaseConfig を貼る） =====
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBE1vYH20wDPH8kxSFiipYCmubay_Us2Ak",
+  authDomain: "duathlon-timer.firebaseapp.com",
+  projectId: "duathlon-timer",
+  storageBucket: "duathlon-timer.firebasestorage.app",
+  messagingSenderId: "862467060976",
+  appId: "1:862467060976:web:f3f36ec48673637fd3be35"
+};
+const FB_VER='10.14.1';
+// Firestore を、このアプリの同期コードが使う形（doc/collection/set/onSnapshot）に包む
+async function fbDb(){
+  const base='https://www.gstatic.com/firebasejs/'+FB_VER+'/';
+  const [A,U,F]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-firestore.js')]);
+  const app=A.initializeApp(FIREBASE_CONFIG);
+  const auth=U.getAuth(app);
+  const user=await new Promise(r=>{ const off=U.onAuthStateChanged(auth,u=>{off();r(u)}); });
+  if(!user){ try{ await U.signInAnonymously(auth); }catch(e){ /* 電波なし：端末内で続行し、つながったら再試行 */ const retry=()=>U.signInAnonymously(auth).catch(()=>setTimeout(retry,10000)); setTimeout(retry,10000); } }
+  let fs; try{ fs=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()}),ignoreUndefinedProperties:true}); }catch{ fs=F.getFirestore(app); }
+  const ws=x=>({id:x.id,exists:x.exists(),data:()=>x.data(),metadata:x.metadata});
+  const er=e=>err=>e&&e({code:err.code==='permission-denied'?'revoked':(err.code||'unavailable'),message:err.message});
+  return {_F:F,_fs:fs,
+    doc:p=>({path:p,set:d=>F.setDoc(F.doc(fs,p),d),get:async()=>ws(await F.getDoc(F.doc(fs,p))),
+      onSnapshot:(n,e)=>F.onSnapshot(F.doc(fs,p),x=>n(ws(x)),er(e))}),
+    collection:p=>({path:p,onSnapshot:(n,e)=>F.onSnapshot(F.collection(fs,p),q=>n({docs:q.docs.map(ws),size:q.size,empty:q.empty,metadata:q.metadata,docChanges:()=>q.docChanges().map(c=>({type:c.type,doc:ws(c.doc),oldIndex:c.oldIndex,newIndex:c.newIndex}))}),er(e))})};
+}
+const pad=(n,w=2)=>String(n).padStart(w,'0');
+const fWall=t=>{ if(t==null)return ''; const d=new Date(t); return d.getHours()+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); };
+
+// 時刻表示
+function fT(ms){ if(ms==null||!isFinite(ms))return ''; const neg=ms<0; let d=Math.round(Math.abs(ms)/100); const t=d%10; d=(d-t)/10; const s=d%60; d=(d-s)/60; const m=d%60; const h=(d-m)/60; return (neg?'-':'')+(h?h+':'+pad(m):pad(m))+':'+pad(s)+'.'+t; }
+function fS(ms){ if(ms==null)return ''; let d=Math.round(ms/1000); const s=d%60; d=(d-s)/60; const m=d%60; const h=(d-m)/60; return h+':'+pad(m)+':'+pad(s); }
+function fLoss(ms){ if(!ms)return '0:00.0'; let d=Math.round(ms/100); const t=d%10; d=(d-t)/10; const s=d%60; const m=(d-s)/60; return m+':'+pad(s)+'.'+t; }
+function fClock(ms){ if(ms<0)ms=0; let d=Math.floor(ms/100); const t=d%10; d=(d-t)/10; const s=d%60; d=(d-s)/60; const m=d%60; const h=(d-m)/60; return [h+':'+pad(m)+':'+pad(s), '.'+t]; }
+function parseT(str){ const m=String(str).trim().replace(/[：]/g,':').replace(/[．]/g,'.').match(/^(?:(\d+):)?(?:(\d+):)?(\d+(?:\.\d+)?)$/); if(!m)return null; let h=0,mi=0; if(m[2]!=null){h=+m[1];mi=+m[2]} else if(m[1]!=null){mi=+m[1]} return Math.round(((h*60+mi)*60+ +m[3])*1000); }
+
+// ================= 状態 =================
+const SAMPLE=[
+ ['ゆ',['湯','由','ユ','ゆう','夕','優','結','柚','you','ゆさん']],
+ ['こまた',['小俣','小又','駒田','困った','こまったさん']],
+ ['たまい',['玉井','玉居','田前','多摩井']],
+ ['かない',['金井','叶','家内','可内','鼎']],
+ ['わたなべ',['渡辺','渡邊','渡邉','渡部','渡鍋','なべ']],
+ ['しのはら',['篠原','篠はら','しの原']],
+ ['かんの',['菅野','管野','神野','簡野','観音']],
+ ['こばやし',['小林','こばやしさん']],
+ ['うめき',['梅木','梅樹','梅喜','うめぎ']],
+ ['なかの',['中野','仲野','中埜']],
+ ['たきざわ',['滝沢','滝澤','瀧澤','瀧沢','たきさわ']],
+ ['おおしろ',['大城','大白','大代','おしろ']]];
+const defCfg=()=>({name:'デュアスロン記録会',laps:{run1:3,bike:8,run2:2},minLap:20,ath:[],epoch:1,host:null,at:0});
+
+const FIRST=!LS.get('duath:dev',null);
+const dev=LS.get('duath:dev',null)||{id:rnd(8),code:newCode(),lag:0.6,role:'A',point:'near'};
+LS.set('duath:dev',dev);
+let R=null; // 現在のレース {cfg,mine,others}
+function loadRace(code){ R=LS.get('duath:race:'+code,null); if(!R){ R={cfg:defCfg(),mine:[],others:{}}; R.cfg.host=dev.id; } }
+let saveT=0; function persist(){ clearTimeout(saveT); saveT=setTimeout(()=>{LS.set('duath:race:'+dev.code,R);LS.set('duath:dev',dev)},150); }
+loadRace(dev.code);
+let OFFSET=0; // この端末→基準端末の時計差（ms）
+const now=()=>Date.now()+OFFSET;
+
+// ================= イベント（記録はすべて追記型） =================
+function addEv(k,f){ const e={id:dev.id+'-'+rnd(6),k,at:now(),d:dev.id,e:R.cfg.epoch,...f}; R.mine.push(e); changed(); return e; }
+function changed(){ persist(); Sync.push(); derive(); renderAll(); }
+
+// チェックポイント列：Run1各周 → T1（バイク出発）→ Bike各周 → T2（ラン出発）→ Run2各周（最後がゴール）
+function cps(){ const L=R.cfg.laps, a=[]; for(let i=1;i<=L.run1;i++)a.push({seg:'run1',lap:i,of:L.run1}); a.push({seg:'t1'}); for(let i=1;i<=L.bike;i++)a.push({seg:'bike',lap:i,of:L.bike}); a.push({seg:'t2'}); for(let i=1;i<=L.run2;i++)a.push({seg:'run2',lap:i,of:L.run2}); return a; }
+const SEGN={run1:'Run1',t1:'T1',bike:'Bike',t2:'T2',run2:'Run2',fin:'FIN'};
+
+let D=null;
+function allEv(){ const m=new Map(); for(const e of R.mine) if(e.e===R.cfg.epoch) m.set(e.id,e); for(const [k,list] of Object.entries(R.others)) if(k!==dev.id) for(const e of list) if(e.e===R.cfg.epoch&&!m.has(e.id)) m.set(e.id,e); return [...m.values()]; }
+function derive(){
+  const ev=allEv(), by=new Map(ev.map(e=>[e.id,{...e}]));
+  const vs=new Map(); ev.filter(e=>e.k==='void').sort((a,b)=>a.at-b.at).forEach(v=>vs.set(v.tg,v.on!==false));
+  for(const m of ev.filter(e=>e.k==='edit'&&!vs.get(e.id)).sort((a,b)=>a.at-b.at)){ const t=by.get(m.tg); if(!t)continue; if(m.t!=null)t.t=m.t; if(m.a!==undefined)t.a=m.a; t.edited=true; }
+  const prim=[...by.values()].filter(e=>e.k!=='void'&&e.k!=='edit'&&!vs.get(e.id));
+  const st=prim.filter(e=>e.k==='start').sort((a,b)=>b.at-a.at)[0];
+  const start=st?st.t:null;
+  const passes=prim.filter(e=>e.k==='pass').sort((a,b)=>a.t-b.t||a.at-b.at);
+  const P={}; for(const a of R.cfg.ath)P[a.id]=[];
+  const queue=[]; for(const p of passes){ if(p.a&&P[p.a])P[p.a].push(p); else queue.push(p); }
+  const dnf=new Set(); prim.filter(e=>e.k==='dnf').sort((a,b)=>a.at-b.at).forEach(e=>e.on?dnf.add(e.a):dnf.delete(e.a));
+  // ロス：停止（stop）ごとに、それを終わらせる発進（go, of=停止id）を対応づける。選手は後から割当可
+  const goBy={}; for(const g of prim) if(g.k==='go'&&g.of&&(!goBy[g.of]||g.t<goBy[g.of].t))goBy[g.of]=g;
+  const stops=prim.filter(e=>e.k==='stop').sort((x,y)=>x.t-y.t||x.at-y.at).map(x=>{ const gg=goBy[x.id]||(x.lk?goBy[x.lk]:null); return {...x,end:gg?gg.t:null,eg:gg?.g||null}; });
+  const loss={}, lw=[];
+  for(const a of R.cfg.ath){ loss[a.id]={}; for(const pt of ['near','far']){ let sum=0,n=0,open=null; for(const x of stops)if(x.a===a.id&&x.p===pt){ if(x.end==null){ if(open==null)open=x.t; } else { sum+=Math.max(0,x.end-x.t); n++; } } loss[a.id][pt]={sum,open,n}; } }
+  D={by,vs,prim,start,passes,P,queue,myq:queue.filter(q=>q.d===dev.id),dnf,loss,lw,stops,C:cps()};
+  D.res=results();
+}
+const PT={near:'手前',far:'奥'};
+const ath=id=>R.cfg.ath.find(a=>a.id===id);
+const myAll=()=>!Array.isArray(dev.mine)||!dev.mine.length;
+const isMine=id=>myAll()||dev.mine.includes(id);
+const myAth=()=>R.cfg.ath.filter(a=>isMine(a.id));
+const lossTot=(id,pt)=>{const L=D.loss[id]?.[pt]; return L?L.sum:0};
+
+// ================= 集計 =================
+function results(){
+  const L=R.cfg.laps, S=D.start, C=D.C;
+  const i1=L.run1, i2=i1+1, i3=i2+L.bike, i4=i3+1, i5=i4+L.run2;
+  const rows=R.cfg.ath.map(a=>{
+    const p=(D.P[a.id]||[]).map(e=>e.t); const T=k=>k===0?S:p[k-1]; const has=k=>S!=null&&k<=p.length;
+    const r={a,n:p.length,dnf:D.dnf.has(a.id)};
+    r.run1=has(i1)?T(i1)-S:null; r.t1=has(i2)?T(i2)-T(i1):null; r.raw=has(i3)?T(i3)-T(i2):null;
+    r.near=lossTot(a.id,'near'); r.far=lossTot(a.id,'far'); r.bike=r.raw!=null?r.raw-r.near-r.far:null;
+    r.t2=has(i4)?T(i4)-T(i3):null; r.run2=has(i5)?T(i5)-T(i4):null;
+    r.fin=p.length>=C.length&&S!=null;
+    r.total=(r.fin&&!r.dnf)?r.run1+r.t1+r.bike+r.t2+r.run2:null;
+    r.laps=[]; for(let j=0;j<p.length&&S!=null;j++){ const c=C[j]||{seg:'over'}; r.laps.push({seg:c.seg,lap:c.lap,of:c.of,split:T(j+1)-T(j),cum:T(j+1)-S}); }
+    const nx=C[p.length]; r.now=r.dnf?{seg:'dnf'}:(S==null?{seg:'pre'}:(nx||{seg:'fin'}));
+    r.last=p.length?p[p.length-1]:null; r.lastSplit=r.laps.length?r.laps[r.laps.length-1].split:null;
+    return r; });
+  rank(rows,'total',1000,'rk');
+  for(const k of ['run1','bike','run2','raw','t1','t2']) rank(rows,k,100,'rk_'+k);
+  return rows;
+}
+function rank(rows,key,unit,out){ const v=r=>r[key]==null?null:Math.round(r[key]/unit); for(const r of rows){ const x=v(r); r[out]=x==null?null:1+rows.filter(o=>{const y=v(o);return y!=null&&y<x}).length; } }
+
+// ================= 計測操作 =================
+const segOf=id=>{ const r=D.res.find(r=>r.a.id===id); return r?r.now.seg:'pre'; };
+function recordPass(id,t,src){
+  if(D.start==null){ toast('先にスタートを押してください'); return null; }
+  const p=D.P[id]||[]; const last=p.length?p[p.length-1].t:null;
+  if(last!=null&&Math.abs(t-last)<R.cfg.minLap*1000){ toast(ath(id).name+'：'+R.cfg.minLap+'秒以内の重複を無視'); buzz('err'); return null; }
+  const e=addEv('pass',{t,a:id,src}); flash(id); buzz('ok'); return e;
+}
+function lapTap(t){ if(D.start==null)return; addEv('pass',{t,a:null,src:'lap'}); buzz('ok'); }
+function assignQueue(id,how){ const q=D.myq[0]; if(!q)return false; addEv('edit',{tg:q.id,a:id,src:how}); flash(id); buzz('ok'); return true; }
+function undo(){ // 自分の直近の操作を取り消す（同時操作はまとめて）
+  const list=R.mine.filter(e=>e.e===R.cfg.epoch&&((e.k!=='void'&&!D.vs.get(e.id))||(e.k==='void'&&(e.r||e.g)&&D.vs.get(e.tg))));
+  const last=list[list.length-1]; if(!last){toast('取り消す記録がありません');return}
+  const grp=last.g?list.filter(e=>e.g===last.g):[last];
+  for(const e of grp){ const v=e.k==='void'?{id:dev.id+'-'+rnd(6),k:'void',tg:e.tg,on:false,at:now(),d:dev.id,e:R.cfg.epoch}:{id:dev.id+'-'+rnd(6),k:'void',tg:e.id,on:true,at:now(),d:dev.id,e:R.cfg.epoch}; R.mine.push(v); }
+  changed(); toast(last.k==='void'?'リセットを元に戻しました':'取り消し：'+desc(last)); buzz('ok');
+}
+function setVoid(id,on){ addEv('void',{tg:id,on}); }
+function lossStop(t,pt,list){ // list: [{a,ln}]
+  const g=list.length>1?rnd(6):undefined; for(const x of list){ const e={id:dev.id+'-'+rnd(6),k:'stop',t,p:pt,a:x.a??null,ln:x.ln,at:now(),d:dev.id,e:R.cfg.epoch}; if(g)e.g=g; R.mine.push(e); } changed(); buzz('stop'); }
+function lossGo(ids,t){ if(!ids.length)return; const g=ids.length>1?rnd(6):undefined; for(const of of ids){ const x=D.stops.find(s=>s.id===of); const e={id:dev.id+'-'+rnd(6),k:'go',t,of,p:x?x.p:dev.point,at:now(),d:dev.id,e:R.cfg.epoch}; if(g)e.g=g; R.mine.push(e); } changed(); buzz('ok'); }
+const openStops=pt=>D.stops.filter(x=>x.p===pt&&x.end==null);
+const isStopped=(id,pt)=>openStops(pt).some(x=>x.a===id);
+
+// ================= フィードバック =================
+let AC=null; function beep(f=1200,d=.06){ try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)(); const o=AC.createOscillator(),g=AC.createGain(); o.frequency.value=f; g.gain.value=.18; o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime+d);}catch{} }
+function buzz(k){ try{navigator.vibrate&&navigator.vibrate(k==='err'?[60,60,60]:k==='stop'?50:25)}catch{} beep(k==='err'?300:k==='stop'?700:1300); }
+let toT=0; function toast(s){ const t=$('#toast'); t.textContent=s; t.classList.add('on'); clearTimeout(toT); toT=setTimeout(()=>t.classList.remove('on'),2200); }
+function flash(id){ for(const el of $$('.tile[data-id="'+id+'"]')){ el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } }
+
+// ================= 画面：共通 =================
+let VIEW='main';
+function show(v){ VIEW=v; $$('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v)); $$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); if(v==='set')fillSettings(); $('#lapWrap').style.display=v==='main'?'':'none'; renderAll(); window.scrollTo(0,0); }
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button'); if(b)show(b.dataset.v)});
+const ROLES={A:['A メイン','main'],B:['B ロス手前','loss','near'],C:['C ロス奥','loss','far'],V:['結果を見る','res']};
+function setRole(r){ dev.role=r; const x=ROLES[r]; if(x[2])dev.point=x[2]; persist(); show(x[1]); Sync.presence(); }
+$('#roleChip').onclick=()=>sheet('<h2>この端末の担当</h2><div class="grid" style="grid-template-columns:1fr 1fr">'+Object.entries(ROLES).map(([k,v])=>'<button class="tile" data-role="'+k+'" style="min-height:64px"><span class="nm">'+v[0]+'</span></button>').join('')+'</div>',s=>s.addEventListener('click',e=>{const b=e.target.closest('[data-role]'); if(b){setRole(b.dataset.role);closeSheet()}}));
+
+function tileHTML(a){ return '<button class="tile" data-id="'+esc(a.id)+'"><span class="bib">'+esc(a.bib)+'</span><span class="nm">'+esc(a.name)+'</span><span class="st"></span><span class="sub"></span></button>'; }
+let rosterKey='';
+function buildTiles(){ const k=JSON.stringify([R.cfg.ath.map(a=>[a.id,a.bib,a.name]),dev.mine]); if(k===rosterKey)return; rosterKey=k; const few=myAth().length; $('#gMain').classList.toggle('big',!myAll()&&few<=6); const h=[...myAth()].sort((a,b)=>a.bib-b.bib).map(tileHTML).join(''); $('#gMain').innerHTML=h||'<button class="btn pri" id="goRoster" style="grid-column:1/-1;height:88px;font-size:20px">選手名簿を入力する</button>'; }
+
+// 長押し判定つきのタップ（時刻は指が触れた瞬間）
+function bindPress(el,onTap,onLong){ let tm=0,t0=0,tgt=null,long=false,sx=0,sy=0;
+  el.addEventListener('pointerdown',e=>{ tgt=e.target.closest('.tile'); if(!tgt)return; t0=now(); long=false; sx=e.clientX; sy=e.clientY; clearTimeout(tm); tm=setTimeout(()=>{long=true; if(onLong){buzz('ok');onLong(tgt.dataset.id)}},550); });
+  el.addEventListener('pointermove',e=>{ if(tgt&&(Math.abs(e.clientX-sx)>12||Math.abs(e.clientY-sy)>12)){clearTimeout(tm);tgt=null} });
+  el.addEventListener('pointerup',()=>{ clearTimeout(tm); if(tgt&&!long)onTap(tgt.dataset.id,t0); tgt=null; });
+  el.addEventListener('pointercancel',()=>{clearTimeout(tm);tgt=null});
+  el.addEventListener('contextmenu',e=>e.preventDefault());
+}
+
+// ================= 画面：メイン計測 =================
+bindPress($('#gMain'),(id,t)=>{ if(D.myq.length){ assignQueue(id,'tap'); } else recordPass(id,t,'tap'); },id=>athSheet(id));
+(()=>{ const lap=$('#lap'); let hold=0,t0=0;
+  lap.addEventListener('pointerdown',e=>{ e.preventDefault(); const t=now();
+    if(D.start==null){ t0=t; const bar=lap.querySelector('i'); if(bar){bar.style.transition='width .7s linear';bar.style.width='100%'} hold=setTimeout(()=>{ addEv('start',{t:t0}); buzz('stop'); toast('スタート！'); },700); return; }
+    lapTap(t); });
+  const cancel=()=>{ clearTimeout(hold); const bar=lap.querySelector('i'); if(bar){bar.style.transition='none';bar.style.width='0'} };
+  lap.addEventListener('pointerup',()=>{ cancel(); if(D.start!=null)micEnsure(); }); lap.addEventListener('pointercancel',cancel); lap.addEventListener('pointerleave',cancel);
+  lap.addEventListener('contextmenu',e=>e.preventDefault());
+})();
+$('#gMain').addEventListener('click',e=>{ if(e.target.closest('#goRoster')){ show('set'); setTimeout(()=>$('#rosText').focus(),50); } });
+$('#undo').onclick=undo; $('#lossUndo').onclick=undo;
+$('#queue').addEventListener('click',e=>{ const b=e.target.closest('.q'); if(b)queueSheet(b.dataset.id); });
+
+function renderMain(){
+  const lap=$('#lap');
+  if(D.start==null){ if(!lap.classList.contains('start')){lap.classList.add('start'); lap.innerHTML='<i></i>START<small>長押しでスタート</small>'} }
+  else if(lap.classList.contains('start')){ lap.classList.remove('start'); lap.innerHTML='LAP<small>人数分押して、名前を順に言う</small>'; }
+  $('#myBtn').textContent=myAll()?'担当：全員 ▾':'担当：'+myAth().length+'人 ▾'; $('#qn').textContent=D.myq.length;
+  $('#tapMode').innerHTML=D.myq.length?'選手タップ＝<b>未割当 #1 に割当</b>':'選手タップ＝通過を記録';
+  $('#queue').innerHTML=D.myq.length?D.myq.map((q,i)=>'<button class="q'+(i?'':' first')+'" data-id="'+esc(q.id)+'">'+fT(q.t-D.start)+'</button>').join(''):'<span class="qempty">集団が来たら：LAPを人数分連打 → 来た順に名前を言う（マイクは自動でオン）。言い損ねた分はここに黄色で残るので、選手タップで割当。</span>';
+  for(const r of D.res){ const el=$('#gMain .tile[data-id="'+r.a.id+'"]'); if(!el)continue; const s=r.now;
+    el.dataset.seg=s.seg==='t1'||s.seg==='t2'?'tr':(s.seg==='dnf'?'tr':s.seg); el.classList.toggle('dnf',r.dnf);
+    el.querySelector('.st').textContent=s.seg==='dnf'?'DNF':s.seg==='pre'?'待機':s.seg==='fin'?'FIN '+fS(r.total):s.lap?SEGN[s.seg]+' '+s.lap+'/'+s.of:SEGN[s.seg];
+    el.querySelector('.sub').textContent=r.lastSplit!=null?'前 '+fT(r.lastSplit):''; }
+}
+
+// ================= 担当選手（端末ごと） =================
+function coverage(){ // 他の端末（A担当）が測っている選手
+  const cov={}; for(const [id,x] of Object.entries(R.devs||{})){ if(id===dev.id||x.role!=='A')continue; for(const a of (x.mine||R.cfg.ath.map(a=>a.id)))(cov[a]=cov[a]||0,cov[a]++); } return cov; }
+function mySheet(){ const sel=new Set(myAll()?[]:dev.mine); const cov=coverage();
+  const paint=s=>{ for(const a of R.cfg.ath){ const el=s.querySelector('#pick [data-id="'+a.id+'"]'); if(!el)continue; el.classList.toggle('stopped',sel.has(a.id)); el.classList.toggle('dim',!sel.has(a.id)&&!!cov[a.id]); }
+    const miss=R.cfg.ath.filter(a=>!sel.has(a.id)&&!cov[a.id]); s.querySelector('#myInfo').innerHTML=sel.size?'<b>'+sel.size+'人</b>を測ります。'+(miss.length&&Object.keys(R.devs||{}).length?'<br>誰も担当していない選手：'+miss.map(a=>esc(a.name)).join('・'):''):'選んでいないので<b>全員</b>を測ります。'; };
+  sheet('<h2>この端末で測る選手</h2><p class="small">自分が担当する選手だけをタップ（もう一度で解除）。計測画面にはその選手だけが大きく表示され、音声もその選手だけと照合します。LAPの名前待ちも<b>この端末の分だけ</b>です。<br>薄い選手＝他の計測係が担当中。</p>'+pickGrid()+'<p class="small" id="myInfo"></p><div class="acts"><button class="btn pri" id="myOk" style="flex:1;height:56px;font-size:18px">決定</button><button class="btn" id="myAllB" style="height:56px">全員を測る</button></div>',s=>{
+    paint(s);
+    s.querySelector('#pick').onclick=e=>{ const b=e.target.closest('[data-id]'); if(!b)return; const a=b.dataset.id; sel.has(a)?sel.delete(a):sel.add(a); buzz('ok'); paint(s); };
+    s.querySelector('#myOk').onclick=()=>{ dev.mine=sel.size?[...sel]:null; persist(); Sync.push(); rosterKey=''; LEXK=''; closeSheet(); renderAll(); fillSettings(); toast(sel.size?sel.size+'人を担当にしました':'全員を測ります'); };
+    s.querySelector('#myAllB').onclick=()=>{ dev.mine=null; persist(); Sync.push(); rosterKey=''; LEXK=''; closeSheet(); renderAll(); fillSettings(); toast('全員を測ります'); }; }); }
+$('#myBtn').onclick=mySheet;
+
+// ================= 画面：ロスタイム（レーン方式） =================
+let CAP=null; // 旧方式の名残（参照のみ）
+const LMAX=60000; // 下端＝60秒
+const actives=pt=>openStops(pt).filter(x=>!x.lk).sort((a,b)=>b.t-a.t||b.at-a.at); // 新しい順（左が新しい・右が古い）
+let laneKey='';
+function buildLanes(list){ const n=Math.max(5,list.length), k=list.map(x=>x.id).join()+'|'+n; if(k===laneKey)return; laneKey=k;
+  $('#lanes').innerHTML=Array.from({length:n},(_,i)=>{ const x=list[i]; return '<div class="lane'+(x?'':' ph')+'"'+(x?' data-id="'+esc(x.id)+'"':'')+'><button class="lb">'+(x?'':'')+'</button><button class="ln">誰？▾</button><div class="trk"><div class="dot"></div></div></div>'; }).join(''); $('#lanes').scrollLeft=0; }
+$('#nsBtn').addEventListener('pointerdown',e=>{ e.preventDefault(); lossStop(now(),dev.point,[{a:null}]); });
+$('#nsBtn').addEventListener('pointerup',()=>micEnsure());
+$('#lanes').addEventListener('pointerdown',e=>{ const b=e.target.closest('.lb'); const ln=b&&b.closest('.lane[data-id]'); if(!ln)return; e.preventDefault(); lossGo([ln.dataset.id],now()); });
+$('#lanes').addEventListener('click',e=>{ const b=e.target.closest('.ln'); const ln=b&&b.closest('.lane[data-id]'); if(ln)lossSheet(ln.dataset.id); });
+$('#allGo').addEventListener('pointerdown',e=>{ e.preventDefault(); const t=now(); const ids=openStops(dev.point).map(x=>x.id); if(!ids.length)return; lossGo(ids,t); toast(ids.length+'人 一斉発進'); });
+$('#allGo').addEventListener('pointerup',()=>{ if(D.stops.some(x=>x.p===dev.point&&!x.a))micEnsure(); });
+$('#lq').addEventListener('click',e=>{ const b=e.target.closest('.lc'); if(b)lossSheet(b.dataset.id); });
+$('#pointSeg').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){dev.point=b.dataset.p; persist(); renderLoss(); Sync.presence()}});
+const whoOf=x=>{ const b=x.lk?D.stops.find(s=>s.id===x.lk)||x:x; return [b.a,...D.stops.filter(s=>s.lk===b.id).map(s=>s.a)].filter(Boolean); };
+function lossSheet(id,mode){ let x=D.stops.find(s=>s.id===id); if(!x)return; if(x.lk)x=D.stops.find(s=>s.id===x.lk)||x; const base=x; const dur=(x.end??now())-x.t;
+  const copies=D.stops.filter(s=>s.lk===base.id); const sel=new Set(whoOf(base));
+  const unN=D.stops.filter(y=>!y.lk&&!y.a).length;
+  sheet((mode==='rec'?'<p class="small" style="margin:0 0 4px"><b>ロス照合</b>　名前待ち 残り '+unN+' 件</p>':'')+'<h2>ロス '+fLoss(dur)+(x.end==null?'（停止中）':'')+'</h2><p class="small">'+PT[x.p]+'　停止 '+(D.start!=null?fT(x.t-D.start)+'（'+fWall(x.t)+'）':'')+(x.end!=null?'　→　発進 '+(D.start!=null?fT(x.end-D.start)+'（'+fWall(x.end)+'）':'')+(x.eg?'　一斉発進':''):'')+'<br><b>このロスの選手をタップで選ぶ（複数OK）</b>。一緒に止まった全員に同じロスが入ります。</p>'+pickGrid()+'<div class="acts"><button class="btn pri" id="lsOk" style="flex:1;height:56px;font-size:18px">決定</button>'+(mode==='rec'?'<button class="btn" id="lsSkip" style="height:56px">スキップ</button>':'')+'</div><div class="acts">'+(x.end==null?'<button class="btn" id="lsGo">この組だけ発進</button>':'')+'<button class="btn red" id="lsDel">このロスを削除</button></div>',s=>{
+    const paint=()=>{ for(const r of D.res){ const el=s.querySelector('#pick [data-id="'+r.a.id+'"]'); if(el){ el.classList.toggle('dim',r.now.seg!=='bike'&&!sel.has(r.a.id)); el.classList.toggle('stopped',sel.has(r.a.id)); } } s.querySelector('#lsOk').textContent=sel.size?'決定（'+sel.size+'人）':'決定（未割当のまま）'; };
+    paint();
+    s.querySelector('#pick').onclick=e=>{const b=e.target.closest('[data-id]'); if(!b)return; const a=b.dataset.id; sel.has(a)?sel.delete(a):sel.add(a); buzz('ok'); paint(); };
+    s.querySelector('#lsOk').onclick=()=>{ const want=[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>a.id).filter(a=>sel.has(a)); const g=rnd(6), base0={at:now(),d:dev.id,e:R.cfg.epoch,g}; const ev=[];
+      const first=want.includes(base.a)?base.a:(want[0]??null);
+      if(first!==base.a)ev.push({...base0,id:dev.id+'-'+rnd(6),k:'edit',tg:base.id,a:first});
+      for(const c of copies) if(!want.includes(c.a)||c.a===first)ev.push({...base0,id:dev.id+'-'+rnd(6),k:'void',tg:c.id,on:true});
+      for(const a of want) if(a!==first&&!copies.some(c=>c.a===a)) ev.push({...base0,id:dev.id+'-'+rnd(6),k:'stop',t:base.t,p:base.p,a,lk:base.id});
+      if(ev.length){ R.mine.push(...ev); changed(); } closeSheet(); if(mode==='rec'){ recNext(base); return; } if(want.length>1)toast(want.length+'人に同じロスを入れました'); };
+    const sk=s.querySelector('#lsSkip'); if(sk)sk.onclick=()=>{ closeSheet(); recNext(base); };
+    const gb=s.querySelector('#lsGo'); if(gb)gb.onclick=()=>{lossGo([base.id],now());closeSheet()};
+    s.querySelector('#lsDel').onclick=()=>{ const g=rnd(6); for(const t of [base,...copies])R.mine.push({id:dev.id+'-'+rnd(6),k:'void',tg:t.id,on:true,g,at:now(),d:dev.id,e:R.cfg.epoch}); changed(); closeSheet(); }; }); }
+let REC_ALL=false;
+function recNext(cur){ const un=D.stops.filter(y=>!y.lk&&!y.a).sort((a,b)=>a.t-b.t); const nx=un.find(y=>y.t>cur.t||(y.t===cur.t&&y.id>cur.id)); if(nx)lossSheet(nx.id,'rec'); else { reconcileSheet(); if(!un.length)toast('すべてのロスに名前が入りました'); } }
+function reconcileSheet(){ const base=D.stops.filter(x=>!x.lk).sort((a,b)=>a.t-b.t); const un=base.filter(x=>!x.a);
+  const grp={}; let gi=0; for(const x of base) if(x.eg){ const k=x.p+'|'+x.end; if(!(k in grp))grp[k]='組'+String.fromCharCode(65+(gi++%26)); }
+  const rows=(REC_ALL?base:un).map(x=>{ const g=x.eg?grp[x.p+'|'+x.end]:''; const who=whoOf(x).map(a=>ath(a)?.name||'?').join('・');
+    return '<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(x.t-D.start):'')+'<small>'+PT[x.p]+'・'+fWall(x.t)+' 停止'+(g?'・'+g+'（一斉発進）':'')+'</small></span><span class="d">'+(x.end!=null?fLoss(x.end-x.t):'停止中')+'</span><span class="n">'+(who?esc(who)+' ▾':'誰？選ぶ ▾')+'</span></button>'; }).join('');
+  sheet('<h2>ロス照合</h2><p class="small">手前・奥のロスを止まった順に並べています。同じ「組」は一斉発進で一緒に終わったロスです。<br>名前待ち <b>'+un.length+'</b> 件／全 '+base.length+' 件</p><div class="acts" style="margin:0 0 10px">'+(un.length?'<button class="btn pri" id="recGo" style="flex:1;height:56px;font-size:18px">名前待ちを順番に入力</button>':'')+'<button class="btn" id="recAll">'+(REC_ALL?'名前待ちだけ表示':'すべて表示')+'</button></div><div id="recList" style="display:flex;flex-direction:column;gap:6px">'+(rows||'<p class="small">'+(base.length?'名前待ちのロスはありません。「すべて表示」で入力済みも確認・修正できます。':'ロスの記録はまだありません。')+'</p>')+'</div>',s=>{
+    const go=s.querySelector('#recGo'); if(go)go.onclick=()=>{ closeSheet(); lossSheet(un[0].id,'rec'); };
+    s.querySelector('#recAll').onclick=()=>{ REC_ALL=!REC_ALL; reconcileSheet(); };
+    s.querySelector('#recList').onclick=e=>{ const b=e.target.closest('.lc'); if(b){ closeSheet(); lossSheet(b.dataset.id,'rec'); } }; }); }
+function renderLoss(){
+  const pt=dev.point; $('#lrPt').textContent=PT[pt]; $('#recN').textContent=D.stops.filter(y=>!y.lk&&!y.a).length; $$('#pointSeg button').forEach(b=>b.classList.toggle('on',b.dataset.p===pt));
+  const list=actives(pt); buildLanes(list); const t=now();
+  $$('#lanes .lane[data-id]').forEach(el=>{ const x=list.find(y=>y.id===el.dataset.id); if(!x)return; el.classList.add('on'); const lb=el.querySelector('.lb'), ln=el.querySelector('.ln'), dot=el.querySelector('.dot');
+    const d=t-x.t, f=Math.min(d/LMAX,1), hue=Math.round(48-48*Math.min(d/30000,1)), c='hsl('+hue+' 95% '+(d>30000?44:50)+'%)';
+    el.style.setProperty('--c',c); el.style.setProperty('--p',(f*100)+'%'); dot.style.top=(f*100)+'%';
+    lb.textContent=(d/1000).toFixed(d<10000?1:0);
+    const grp=whoOf(x); const nm=grp.length?(ath(grp[0])?.name||'?')+(grp.length>1?'+'+(grp.length-1):'')+'▾':'誰？▾'; if(ln.textContent!==nm)ln.textContent=nm; ln.classList.toggle('set',grp.length>0); });
+  $('#stopN').textContent=list.length; $('#allGo').disabled=!list.length;
+  const done=D.stops.filter(x=>x.p===pt&&x.end!=null&&!x.lk), un=done.filter(x=>!x.a), unAll=D.stops.filter(x=>x.p===pt&&!x.a);
+  $('#lqn').textContent=unAll.length;
+  const key=JSON.stringify([pt,D.start,done.map(x=>[x.id,whoOf(x).join(),x.end])]);
+  if(renderLoss.k!==key){ renderLoss.k=key; const show=[...done].reverse();
+    $('#lq').innerHTML=show.length?show.map(x=>'<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(x.t-D.start):'')+'<small>'+fWall(x.t)+' 停止'+(x.eg?'・一斉発進':'')+'</small></span><span class="d">'+fLoss(x.end-x.t)+'</span><span class="n">'+(x.a?esc(whoOf(x).map(a=>ath(a)?.name||'?').join('・'))+' ▾':'誰？選ぶ ▾')+'</span></button>').join(''):'<span class="qempty">終わったロスが、止まった時刻つきでここに並びます。黄色は名前待ち。</span>';
+    $('#lossTbl').innerHTML='<table><thead><tr><th class="n">選手</th><th>手前</th><th>奥</th><th>合計</th></tr></thead><tbody>'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>{const L=D.loss[a.id]; return '<tr><td class="n">'+esc(a.name)+'</td><td>'+fLoss(L.near.sum)+(L.near.n?' ('+L.near.n+')':'')+'</td><td>'+fLoss(L.far.sum)+(L.far.n?' ('+L.far.n+')':'')+'</td><td>'+fLoss(L.near.sum+L.far.sum)+'</td></tr>'}).join('')+'</tbody></table>'; }
+}
+
+$('#recOpen').onclick=()=>reconcileSheet();
+$('#lossReset').onclick=()=>{ const pt=dev.point; const evs=D.prim.filter(e=>(e.k==='stop'||e.k==='go')&&e.p===pt);
+  if(!evs.length){toast(PT[pt]+'のロスはありません');return}
+  sheet('<h2>'+PT[pt]+'のロスをリセット</h2><p>'+PT[pt]+'で記録したロス（停止中のものを含む）'+D.stops.filter(x=>x.p===pt).length+'件を消します。もう一方の地点、通過記録、名簿は消えません。</p><p class="small">間違えて消した場合は、直後なら「1つ取り消す」で元に戻せます。</p><button class="btn red" id="lrGo" style="width:100%;height:64px;position:relative;overflow:hidden">長押しでリセット<i style="position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.35)"></i></button>',s=>{ const b=s.querySelector('#lrGo'), bar=b.querySelector('i'); let h=0;
+    b.addEventListener('pointerdown',()=>{ bar.style.transition='width 1s linear'; bar.style.width='100%'; h=setTimeout(()=>{ const g=rnd(6); for(const e of evs)R.mine.push({id:dev.id+'-'+rnd(6),k:'void',tg:e.id,on:true,r:1,g,at:now(),d:dev.id,e:R.cfg.epoch}); changed(); closeSheet(); toast(PT[pt]+'のロスをリセットしました'); },1000); });
+    const c=()=>{clearTimeout(h);bar.style.transition='none';bar.style.width='0'}; b.addEventListener('pointerup',c); b.addEventListener('pointerleave',c); }); };
+// ================= 画面：結果 =================
+let RT='all';
+const RTABS=[['all','総合'],['run1','Run1'],['bike','バイク'],['run2','Run2'],['laps','周回ラップ'],['loss','ロス明細'],['now','現在の状況']];
+$('#resTabs').innerHTML=RTABS.map(([k,v])=>'<button data-t="'+k+'">'+v+'</button>').join('');
+$('#resTabs').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){RT=b.dataset.t; renderRes()}});
+function tables(){ // 表の定義（画面・CSV・Excel共通）
+  const rows=D.res, sorted=(k)=>[...rows].sort((a,b)=>(a[k]??1e15)-(b[k]??1e15)||a.a.bib-b.a.bib);
+  const tot=r=>r.rk??'', dn=r=>r.dnf?'DNF':'';
+  const all={title:'総合順位',head:['順位','選手名','総合','Run1','T1','Bike','T2','Run2'],
+    rows:[...rows].sort((a,b)=>(a.total??1e15)-(b.total??1e15)||(b.n-a.n)||a.a.bib-b.a.bib).map(r=>[r.rk??(r.dnf?'DNF':'—'),r.a.name,r.total!=null?fS(r.total):'',fT(r.run1),fT(r.t1),fT(r.bike),fT(r.t2),fT(r.run2)])};
+  const seg=(k,name)=>({title:name+'順位',head:['順位','選手名',name,'総合順位'],rows:sorted(k).map(r=>[r['rk_'+k]??'',r.a.name+(r.dnf?'（DNF）':''),fT(r[k]),tot(r)])});
+  const bike={title:'バイク順位',head:['順位','選手名','実測','ロス手前','ロス奥','換算後','総合順位'],rows:sorted('bike').map(r=>[r.rk_bike??'',r.a.name+(r.dnf?'（DNF）':''),fT(r.raw),r.raw!=null||r.near?fLoss(r.near):'',r.raw!=null||r.far?fLoss(r.far):'',fT(r.bike),tot(r)])};
+  const laps={title:'周回別ラップ',head:['選手名','種目','周回','ラップ','累積'],rows:[]};
+  for(const r of [...rows].sort((a,b)=>a.a.bib-b.a.bib)) for(const l of r.laps) laps.rows.push([r.a.name,SEGN[l.seg]||'超過',l.lap?l.lap+'/'+l.of:'',fT(l.split),fT(l.cum)]);
+  const nowT={title:'現在の状況',head:['番号','選手名','状況','残り周回','最終通過','前ラップ','ロス計'],rows:[...rows].sort((a,b)=>a.a.bib-b.a.bib).map(r=>{const s=r.now; const rem=s.lap?(s.of-s.lap+1)+'周':''; return [r.a.bib,r.a.name,s.seg==='dnf'?'DNF':s.seg==='pre'?'スタート前':s.seg==='fin'?'ゴール':s.lap?SEGN[s.seg]+' '+s.lap+'周目':SEGN[s.seg]+' 中',rem,r.last!=null?fT(r.last-D.start):'',fT(r.lastSplit),fLoss(r.near+r.far)]})};
+  const lossT={title:'ロス明細',head:['地点','停止','発進','ロス','選手名','停止時刻','発進方法'],rows:[...D.stops].sort((a,b)=>a.p.localeCompare(b.p)||a.t-b.t).map(x=>[PT[x.p],D.start!=null?fT(x.t-D.start):'',x.end!=null&&D.start!=null?fT(x.end-D.start):'停止中',x.end!=null?fLoss(x.end-x.t):'',x.a?ath(x.a)?.name||'?':'（未割当）',fWall(x.t),x.end==null?'':x.eg?'一斉':'個別'])};
+  return {all,run1:seg('run1','Run1'),bike,run2:seg('run2','Run2'),laps,loss:lossT,now:nowT};
+}
+function warnings(){ const w=[];
+  if(D.start==null)w.push('スタートが記録されていません（下のボタンで前回大会の表を表示できます）');
+  if(D.queue.length)w.push('名前が未割当の通過が '+D.queue.length+' 件あります（計測画面の黄色い時刻）');
+  for(const pt of ['near','far']){ const o=openStops(pt).length, u=D.stops.filter(x=>x.p===pt&&!x.a).length; if(o)w.push(PT[pt]+'：停止中のままのロスが '+o+' 件（発進が未記録）'); if(u)w.push(PT[pt]+'：誰のロスか未割当が '+u+' 件（ロス画面の黄色）'); }
+  for(const r of D.res){ if(r.n>D.C.length)w.push(r.a.name+'：通過が設定周回より '+(r.n-D.C.length)+' 回多い（重複か周回数の確認を）'); }
+  w.push(...new Set(D.lw));
+  return w; }
+function renderRes(){
+  $$('#resTabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===RT));
+  const w=warnings(), fin=D.res.filter(r=>r.fin||r.dnf).length;
+  const recU=D.stops.filter(y=>!y.lk&&!y.a).length;
+  $('#resWarn').innerHTML=(recU?'<div class="acts" style="margin:0 0 10px"><button class="btn pri" id="recRes">ロスを照合する（名前待ち '+recU+' 件）</button></div>':'')+(D.start==null?'<div class="acts" style="margin:0 0 10px"><button class="btn pri" id="showDemo">前回大会のデータで表を表示</button></div>':'')+(w.length?'<div class="warn"><b>確認が必要</b><ul>'+w.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>':(fin===D.res.length&&D.res.length?'<div class="warn ok"><b>全員ゴールまたはDNF。結果表は完成です。</b></div>':''));
+  const T=tables()[RT]; $('#resTitle').textContent=R.cfg.name+'　'+T.title;
+  const nameCol=T.head.indexOf('選手名');
+  $('#resTable').innerHTML='<table><thead><tr>'+T.head.map((h,i)=>'<th'+(i===nameCol?' class="n"':'')+'>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+T.rows.map(r=>'<tr'+(String(r[0])==='DNF'?' class="dnf"':'')+'>'+r.map((c,i)=>'<td class="'+(i===nameCol?'n':'')+(i===0&&!['laps','now','loss'].includes(RT)?' rk':'')+(RT==='all'&&i===2||RT==='bike'&&i===5?' tot':'')+'">'+esc(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+
+// ================= 書き出し =================
+let DL=null;
+function loadLib(src,test){ return new Promise((ok,ng)=>{ if(test())return ok(); const s=document.createElement('script'); s.src=src; s.onload=()=>ok(); s.onerror=()=>ng(new Error('ライブラリを読み込めません（電波を確認）')); document.head.appendChild(s); }); }
+async function saveFile(name,data){
+  if(DL){ try{ await DL.save({filename:name,data}); toast('保存しました'); }catch(e){ if(e.code!=='declined')toast('保存できません：'+(e.code||e.message)); } return; }
+  try{ const b=data instanceof Blob?data:new Blob([data]); const u=URL.createObjectURL(b); const a=document.createElement('a'); a.href=u; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),4000); }catch{ toast('この画面では保存できません。「表をコピー」を使ってください'); }
+}
+const stamp=()=>{const d=new Date();return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())};
+$('#exCopy').onclick=()=>{ const T=tables()[RT]; const tsv=[T.head,...T.rows].map(r=>r.join('\t')).join('\n'); navigator.clipboard.writeText(tsv).then(()=>toast('コピーしました。Excel・スプレッドシートに貼り付けできます'),()=>toast('コピーできませんでした')); };
+$('#exCsv').onclick=()=>{ const T=tables()[RT]; const csv='﻿'+[T.head,...T.rows].map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\r\n'); saveFile(R.cfg.name+'_'+T.title+'_'+stamp()+'.csv',csv); };
+$('#exXlsx').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX); const tb=tables(), wb=XLSX.utils.book_new(); for(const k of ['all','run1','bike','run2','laps','loss']){ const T=tb[k]; const ws=XLSX.utils.aoa_to_sheet([T.head,...T.rows]); ws['!cols']=T.head.map((h,i)=>({wch:i===1||h==='選手名'?12:9})); XLSX.utils.book_append_sheet(wb,ws,T.title.slice(0,30)); } const buf=XLSX.write(wb,{type:'array',bookType:'xlsx'}); await saveFile(R.cfg.name+'_結果_'+stamp()+'.xlsx',new Blob([buf])); }catch(e){toast(e.message)} };
+$('#exPng').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas); const c=await html2canvas($('#resBox'),{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:2}); c.toBlob(b=>saveFile(R.cfg.name+'_'+tables()[RT].title+'_'+stamp()+'.png',b),'image/png'); }catch(e){toast(e.message)} };
+
+// ================= 画面：履歴 =================
+let LF='all';
+$('#logTabs').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){LF=b.dataset.f; $$('#logTabs button').forEach(x=>x.classList.toggle('on',x===b)); renderLog()}});
+function desc(e){ const sa=e.k==='go'&&e.of?D.stops.find(x=>x.id===e.of)?.a:e.a; const n=sa?(ath(sa)?.name||'?'):'未割当'; return e.k==='pass'?'通過 '+n:e.k==='stop'?'停止 '+n+'（'+PT[e.p]+'）':e.k==='go'?'発進 '+n+'（'+PT[e.p]+'）':e.k==='start'?'スタート':e.k==='dnf'?(e.on?'DNF ':'DNF解除 ')+n:e.k==='edit'?'修正':e.k==='void'?'取消':e.k; }
+function renderLog(){
+  const ev=[...D.by.values()].filter(e=>e.k!=='void'&&e.k!=='edit').filter(e=>LF==='all'||(LF==='pass'&&(e.k==='pass'||e.k==='start'))||(LF==='loss'&&(e.k==='stop'||e.k==='go'))||(LF==='mine'&&e.d===dev.id)).sort((a,b)=>(b.t??b.at)-(a.t??a.at)).slice(0,400);
+  $('#logList').innerHTML=ev.map(e=>{ const v=D.vs.get(e.id); const tm=e.t!=null&&D.start!=null?fT(e.t-D.start):'—'; const src={lap:'LAP',tap:'タップ',voice:'音声',manual:'手入力',demo:'デモ'}[e.src]||''; return '<li class="'+(v?'v':'')+'"><span class="tm">'+tm+'</span><span class="what">'+esc(desc(e))+' <small>'+esc(src)+(e.edited?' 修正済':'')+(e.d===dev.id?'':' 他端末')+'</small></span><button data-id="'+esc(e.id)+'">'+(v?'復元':'修正')+'</button></li>'; }).join('')||'<li><span></span><span class="what">記録はまだありません</span></li>';
+}
+$('#logList').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b)return; const id=b.dataset.id; if(D.vs.get(id)){setVoid(id,false);toast('復元しました');} else editSheet(id); });
+$('#addPass').onclick=()=>addPassSheet(null);
+
+// ================= シート（ダイアログ） =================
+function sheet(html,bind){ $('#sheet').innerHTML=html+'<div class="acts"><button class="btn" data-close>閉じる</button></div>'; $('#modal').classList.add('on'); if(bind)bind($('#sheet')); }
+function closeSheet(){ $('#modal').classList.remove('on'); $('#sheet').innerHTML=''; }
+$('#modal').addEventListener('click',e=>{ if(e.target.id==='modal'||e.target.closest('[data-close]'))closeSheet(); });
+const athOpts=sel=>'<option value="">（未割当）</option>'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>'<option value="'+esc(a.id)+'"'+(a.id===sel?' selected':'')+'>'+esc(a.bib+' '+a.name)+'</option>').join('');
+function pickGrid(){ return '<div class="grid" id="pick">'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>'<button class="tile" data-id="'+esc(a.id)+'"><span class="bib">'+esc(a.bib)+'</span><span class="nm">'+esc(a.name)+'</span></button>').join('')+'</div>'; }
+function queueSheet(qid){ const q=D.by.get(qid); if(!q)return;
+  sheet('<h2>未割当 '+fT(q.t-D.start)+'</h2><p class="small">この通過の選手を選んでください。</p>'+pickGrid()+'<div class="acts"><button class="btn red" id="qDel">この通過を削除</button></div>',s=>{
+    s.querySelector('#pick').onclick=e=>{const b=e.target.closest('[data-id]'); if(b){addEv('edit',{tg:qid,a:b.dataset.id}); closeSheet()}};
+    s.querySelector('#qDel').onclick=()=>{setVoid(qid,true);closeSheet()}; }); }
+function editSheet(id){ const e=D.by.get(id); if(!e)return; const hasA=['pass','stop','go'].includes(e.k);
+  sheet('<h2>'+esc(desc(e))+'</h2>'+(hasA?'<div class="f"><label>選手</label><select id="eA">'+athOpts(e.a)+'</select></div>':'')+(e.t!=null?'<div class="f"><label>'+(e.k==='start'?'時刻（基準からの秒ずらし）':'経過時間')+'</label><input id="eT" inputmode="decimal" value="'+(e.k==='start'?'0':fT(e.t-D.start))+'"></div><p class="small">'+(e.k==='start'?'スタートを遅らせる/早めるには、+1.5 や -2 のように秒で入力。':'例：18:00.9 / 1:02:03.4')+'</p>':'')+'<div class="acts"><button class="btn pri" id="eSave">保存</button><button class="btn red" id="eDel">この記録を取消</button></div>',s=>{
+    s.querySelector('#eSave').onclick=()=>{ const f={tg:id}; if(hasA){const v=s.querySelector('#eA').value||null; if(v!==e.a)f.a=v;} const ti=s.querySelector('#eT'); if(ti){ if(e.k==='start'){const d=parseFloat(ti.value); if(d)f.t=e.t+Math.round(d*1000);} else {const v=parseT(ti.value); if(v==null){toast('時間の形式が違います');return} if(Math.abs(v-(e.t-D.start))>=50)f.t=D.start+v;} } if(Object.keys(f).length>1)addEv('edit',f); closeSheet(); };
+    s.querySelector('#eDel').onclick=()=>{setVoid(id,true);closeSheet()}; }); }
+function addPassSheet(aid){ if(D.start==null){toast('先にスタートを押してください');return}
+  sheet('<h2>計測漏れを追加</h2><div class="f"><label>選手</label><select id="nA">'+athOpts(aid)+'</select></div><div class="f"><label>経過時間</label><input id="nT" inputmode="decimal" placeholder="例 18:00.9"></div><p class="small">時刻が分からない場合は、前後の周回から推定した値を入れてください（ロスタイムとの整合に注意）。</p><div class="acts"><button class="btn pri" id="nOk">追加</button></div>',s=>{
+    s.querySelector('#nOk').onclick=()=>{ const v=parseT(s.querySelector('#nT').value); if(v==null){toast('時間を入力してください');return} addEv('pass',{t:D.start+v,a:s.querySelector('#nA').value||null,src:'manual'}); closeSheet(); }; }); }
+function athSheet(id){ const r=D.res.find(r=>r.a.id===id); if(!r)return;
+  const L=D.loss[id];
+  sheet('<h2>'+esc(r.a.bib+' '+r.a.name)+'</h2><p class="small">ロス：手前 '+fLoss(L.near.sum)+'（'+L.near.n+'回）／奥 '+fLoss(L.far.sum)+'（'+L.far.n+'回）</p><div class="scroll"><table><tbody>'+r.laps.map(l=>'<tr><td class="n">'+(SEGN[l.seg]||'超過')+(l.lap?' '+l.lap+'/'+l.of:'')+'</td><td>'+fT(l.split)+'</td><td>'+fT(l.cum)+'</td></tr>').join('')+'</tbody></table></div><div class="acts"><button class="btn pri" id="sNow">通過を今記録</button><button class="btn" id="sAdd">時刻を指定して追加</button><button class="btn '+(r.dnf?'':'red')+'" id="sDnf">'+(r.dnf?'DNFを解除':'DNFにする')+'</button></div>',s=>{
+    s.querySelector('#sNow').onclick=()=>{recordPass(id,now(),'manual');closeSheet()};
+    s.querySelector('#sAdd').onclick=()=>addPassSheet(id);
+    s.querySelector('#sDnf').onclick=()=>{addEv('dnf',{a:id,on:!r.dnf});closeSheet()}; }); }
+
+// ================= 音声認識：名簿照合 =================
+const k2h=s=>s.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+const norm=s=>k2h(String(s).normalize('NFKC').toLowerCase()).replace(/[ー〜~]/g,'').replace(/[\s、。,.，．!?！？・「」『』（）()…:：]+/g,'|');
+const CMD={stop:['停止','ていし','ストップ','止まった','とまった','止まって','とまって','止まる','とまる','止まり','停車','テイシ'],go:['発進','はっしん','発信','八進','発振','8進','ゴー','go','行った','いった','行って','出た','でた','動いた','うごいた','発車','はっしゃ','スタート'],all:['全員','ぜんいん','みんな','皆','全部','ぜんぶ','オール','all'],undo:['取り消し','とりけし','取消','キャンセル','アンドゥ']};
+const FILL=['さん','くん','君','ちゃん','選手','せんしゅ','と','あと','それから','つぎ','次','はい','えー','えっと','あー','あの','で','が','は','も'];
+const KN=['','いち','に','さん','よん','ご','ろく','なな','はち','きゅう'], KN2={4:['し'],7:['しち'],9:['く']}, KJ='〇一二三四五六七八九';
+function numWords(n){ const o=[]; const t=Math.floor(n/10), u=n%10; const kana=[]; const us=u?[KN[u],...(KN2[u]||[])]:['']; const ts=t===0?['']:t===1?['じゅう']:[KN[t]+'じゅう'];
+  for(const a of ts)for(const b of us)kana.push(a+b); for(const k of kana){o.push(k+'ばん');} const kj=(t?(t>1?KJ[t]:'')+'十':'')+(u?KJ[u]:''); o.push(kj+'番'); return o; }
+let LEX=[]; let LEXK='';
+function buildLex(){ const list=VIEW==='main'?myAth():R.cfg.ath; const k=JSON.stringify(list); if(k===LEXK)return; LEXK=k; const L=[];
+  for(const a of list){ for(const w of [a.name,...(a.alias||[])]){ const s=norm(w).replace(/\|/g,''); if(s)L.push({s,type:'ath',id:a.id}); }
+    for(const w of numWords(+a.bib||0))L.push({s:norm(w),type:'ath',id:a.id,num:1}); }
+  for(const [v,ws] of Object.entries(CMD))for(const w of ws)L.push({s:norm(w).replace(/\|/g,''),type:'cmd',v});
+  for(const w of FILL)L.push({s:w,type:'fill'});
+  L.sort((a,b)=>b.s.length-a.s.length); LEX=L; }
+function lev(a,b){ const m=a.length,n=b.length; const d=Array.from({length:m+1},(_,i)=>[i]); for(let j=1;j<=n;j++)d[0][j]=j; for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)); return d[m][n]; }
+function fuzzy(chunk){ let best=null; for(const x of LEX){ if(x.type!=='ath'||x.num||x.s.length<3||!/^[ぁ-ゖ]+$/.test(x.s))continue; const d=lev(chunk,x.s); if(d<=1&&(!best||d<best.d))best={d,id:x.id}; } return best; }
+function parseVoice(text){ buildLex(); const s=norm(text); const out=[]; let i=0, unk='';
+  const flush=()=>{ if(unk.length>=2){ const f=fuzzy(unk); out.push(f?{type:'ath',id:f.id,fz:1,raw:unk}:{type:'unk',raw:unk}); } unk=''; };
+  while(i<s.length){ const c=s[i]; if(c==='|'){flush();i++;continue}
+    if(/\d/.test(c)){ flush(); let j=i; while(j<s.length&&/\d/.test(s[j]))j++; const n=+s.slice(i,j); if(s.startsWith('番',j))j++; else if(s.startsWith('ばん',j))j+=2; const a=(VIEW==='main'?myAth():R.cfg.ath).find(a=>+a.bib===n); out.push(a?{type:'ath',id:a.id,raw:String(n)}:{type:'unk',raw:String(n)}); i=j; continue; }
+    let hit=null; for(const x of LEX){ if(s.startsWith(x.s,i)){ if(x.type==='fill'&&x.s.length===1&&unk!=='')continue; if(x.s.length===1&&x.type==='ath'){ const pv=i===0||s[i-1]==='|'||unk===''; const nx=s[i+1]; const ok=pv&&(nx==null||nx==='|'||/\d/.test(nx)||LEX.some(f=>(f.type!=='ath'||f.s.length>1)&&s.startsWith(f.s,i+1))); if(!ok)continue; } hit=x; break; } }
+    if(hit){ flush(); if(hit.type!=='fill')out.push({...hit,raw:s.substr(i,hit.s.length)}); i+=hit.s.length; } else { unk+=c; i++; } }
+  flush(); return out; }
+const isName=t=>t.type==='ath'||t.type==='unk';
+
+// ================= 音声：入力デバイス =================
+const V={mode:'none',on:false,state:'off',d:null,rec:null,utt:null,cal:null,log:[]};
+function vPartial(text){ const t=now(); if(!V.utt)V.utt={t0:t,nt:[]}; if(V.cal&&V.cal.pending){V.cal.res.push(t-V.cal.pending);V.cal.pending=0;calibStep()} const n=parseVoice(text).filter(isName).length; while(V.utt.nt.length<n)V.utt.nt.push(t); $('#vPartial').textContent='… '+text; }
+function vFinal(text,alts){ armMicOff(); const t=now(); const u=V.utt||{t0:t,nt:[]}; V.utt=null; $('#vPartial').textContent='';
+  if(V.cal&&V.cal.pending){V.cal.res.push(t-V.cal.pending);V.cal.pending=0;calibStep();return}
+  let best=text, toks=parseVoice(text);
+  for(const a of alts||[]){ const tk=parseVoice(a); if(tk.filter(x=>x.type!=='unk').length>toks.filter(x=>x.type!=='unk').length){best=a;toks=tk} }
+  const lag=Math.round(dev.lag*1000); const times=[]; let k=0;
+  for(const tk of toks) if(isName(tk)){ let tt=(k===0&&u.ss)?u.t0-200:((u.nt[k]??u.nt[u.nt.length-1]??u.t0)-lag); if(k===0&&!u.ss)tt=Math.min(tt,u.t0-lag); if(times.length&&tt<times[times.length-1])tt=times[times.length-1]; times.push(tt); k++; }
+  actVoice(best,toks,times,u.t0-lag);
+}
+function vShow(text,parts){ V.log.unshift({text,parts}); V.log=V.log.slice(0,1); $('#vLast').innerHTML=V.log.map(l=>'<span>「'+esc(l.text)+'」 '+l.parts.map(p=>'<span class="chipv'+(p.ng?' ng':'')+'">'+esc(p.s)+'</span>').join('')+'</span>').join(''); }
+function actVoice(text,toks,times,t0){
+  if(VTEST){ vShow(text,toks.map(t=>({s:t.type==='ath'?ath(t.id).name+(t.fz?'≈':''):t.type==='cmd'?{stop:'停止',go:'発進',all:'全員',undo:'取消'}[t.v]:'？'+t.raw,ng:t.type==='unk'}))); return; }
+  const parts=[]; const names=toks.filter(isName);
+  if(toks.some(t=>t.type==='cmd'&&t.v==='undo')){ undo(); vShow(text,[{s:'取り消し'}]); return; }
+  if(VIEW==='loss'){
+    const pt=dev.point, cmd=[...toks].reverse().find(t=>t.type==='cmd'&&(t.v==='stop'||t.v==='go')), all=toks.some(t=>t.type==='cmd'&&t.v==='all');
+    const ids=[...new Set(names.filter(t=>t.type==='ath').map(t=>t.id))]; const T=times[0]??t0;
+    for(const n of names)if(n.type==='unk')parts.push({s:'？'+n.raw,ng:1});
+    if(all&&cmd?.v==='go'){ const g=openStops(pt).map(x=>x.id); lossGo(g,T); vShow(text,[{s:'一斉発進 '+g.length+'人'}]); return; }
+    if(cmd?.v==='stop'){ const list=ids.filter(id=>!isStopped(id,pt)).map(a=>({a})); if(list.length)lossStop(T,pt,list); else if(!ids.length){ lossStop(T,pt,[{a:null}]); } vShow(text,list.length?list.map(x=>({s:ath(x.a).name+' 停止'})):[{s:'停止（名前は後で）'}]); return; }
+    if(cmd?.v==='go'){ const g=ids.map(id=>openStops(pt).find(x=>x.a===id)).filter(Boolean); lossGo(g.map(x=>x.id),T); vShow(text,ids.map(id=>({s:ath(id).name+' 発進',ng:!g.some(x=>x.a===id)}))); return; }
+    // 名前だけ：名前待ちのロスへ古い順に割当
+    const un=D.stops.filter(x=>x.p===pt&&!x.a); let k=0;
+    for(const id of ids){ const x=un[k++]; if(x){ addEv('edit',{tg:x.id,a:id,src:'voice'}); parts.push({s:ath(id).name+' ← '+fLoss((x.end??now())-x.t)}); } else parts.push({s:ath(id).name+'：名前待ちなし',ng:1}); }
+    vShow(text,parts.length?parts:[{s:'選手名なし',ng:1}]); return;
+  }
+  // メイン：未割当があれば順番に割当、なければ音声の時刻で通過記録
+  let qi=0, extra=0; const q=D.myq.slice();
+  names.forEach((n,i)=>{ if(times[i]==null)times[i]=(i?times[i-1]:null)??(isFinite(t0)?t0:now());
+    if(q.length){ const slot=q[qi++]; if(!slot){ if(n.type==='ath'){ extra++; recordPass(n.id,q[q.length-1].t+100*extra,'voice'); parts.push({s:'追加 '+ath(n.id).name+'（LAP不足→直前のLAP時刻）',ng:1}); } else parts.push({s:'余り ？'+n.raw,ng:1}); return }
+      if(n.type==='ath'){ addEv('edit',{tg:slot.id,a:n.id,src:'voice'}); flash(n.id); parts.push({s:'#'+qi+' '+ath(n.id).name+(n.fz?'≈':'')}); } else parts.push({s:'#'+qi+' ？'+n.raw,ng:1}); }
+    else { if(D.start==null){parts.push({s:'スタート前',ng:1});return}
+      if(n.type==='ath'){ const e=recordPass(n.id,times[i],'voice'); parts.push({s:ath(n.id).name+(n.fz?'≈':'')+(e?' '+fT(times[i]-D.start):' 重複'),ng:!e}); }
+      else { addEv('pass',{t:times[i],a:null,src:'voice'}); parts.push({s:'？'+n.raw+'→未割当',ng:1}); } }
+  });
+  if(!names.length)parts.push({s:'選手名なし',ng:1});
+  vShow(text,parts); buzz(parts.some(p=>p.ng)?'err':'ok');
+}
+let VTEST=false;
+function renderMic(){ const m=$('#mic'); m.className=V.mode==='none'?'na':V.on?'on':V.state==='error'?'err':''; $('#micTxt').textContent=V.mode==='none'?'音声なし':V.on?(VTEST?'テスト中':'認識中'):V.state==='error'?'再開':'音声'; $('#vbar').classList.toggle('show',V.on||V.log.length>0);
+  $('#voiceInfo').textContent=V.mode==='claude'?'Claudeの音声入力を使用中（Chrome系ブラウザ・Claudeデスクトップアプリで利用可）。':V.mode==='native'?'ブラウザ内蔵の音声認識を使用中（発声開始の時刻を検出できます）。':'この画面では音声入力を使えません。iPhoneのSafariなど一部の環境では非対応です。ボタン計測は使えます。'; }
+async function initVoice(){
+  if(window.claude&&typeof window.claude.use==='function'){ try{ const d=await window.claude.use('dictation'); if(d){ V.d=d; V.mode='claude'; d.onPartial(({text})=>vPartial(text)); d.onFinal(({text})=>vFinal(text)); d.onState(({state,reason})=>{ V.state=state; if(state==='idle'&&V.on&&reason!=='stopped'){V.on=false;V.state='error';toast('マイクが止まりました。もう一度タップ')} renderMic(); }); } }catch{} }
+  if(V.mode==='none'&&(window.SpeechRecognition||window.webkitSpeechRecognition))V.mode='native';
+  renderMic(); }
+function micStart(){
+  if(V.mode==='claude'){ V.on=true; V.d.start().catch(e=>{V.on=false;V.state='error';toast(e&&e.code==='not_granted'?'マイクが許可されていません':'音声入力を開始できません');renderMic()}); }
+  else if(V.mode==='native'){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; const r=new SR(); r.lang='ja-JP'; r.continuous=true; r.interimResults=true; r.maxAlternatives=3;
+    r.onspeechstart=()=>{V.utt={t0:now(),nt:[],ss:true}};
+    r.onresult=ev=>{ for(let i=ev.resultIndex;i<ev.results.length;i++){ const x=ev.results[i]; if(x.isFinal){ const alts=[]; for(let j=1;j<x.length;j++)alts.push(x[j].transcript); vFinal(x[0].transcript,alts); } else vPartial(x[0].transcript); } };
+    r.onerror=e=>{ if(e.error==='not-allowed'||e.error==='service-not-allowed'){V.on=false;V.state='error';toast('マイクが許可されていません');renderMic()} };
+    r.onend=()=>{ if(V.on){ try{r.start()}catch{} } };
+    V.rec=r; V.on=true; try{r.start()}catch{V.on=false;toast('音声入力を開始できません')} }
+  renderMic(); }
+function micStop(){ V.auto=false; clearTimeout(V.offT); V.on=false; VTEST=false; if(V.mode==='claude')V.d.stop().catch(()=>{}); else if(V.rec){try{V.rec.stop()}catch{}} V.utt=null; renderMic(); }
+$('#mic').onclick=()=>{ if(V.mode==='none'){toast('この環境では音声入力を使えません');return} if(V.on){micStop()} else {micStart(); V.auto=false;} };
+// ボタンを押したら自動でマイクON。名前待ち・先取りが無くなって一定時間で自動OFF（周りの声を拾い続けないため）
+function micEnsure(){ if(V.mode==='none'||dev.autoMic===false)return; if(!V.on){ micStart(); V.auto=true; } armMicOff(); }
+function armMicOff(){ clearTimeout(V.offT); if(!V.auto)return; V.offT=setTimeout(()=>{ if(!V.auto||!V.on)return; if(D.myq.length||(VIEW==='loss'&&D.stops.some(x=>x.p===dev.point&&(!x.a||x.end==null)))){armMicOff();return} micStop(); toast('マイクを自動でオフにしました'); },(dev.micOff||15)*1000); }
+$('#vTest').onclick=()=>{ if(V.mode==='none'){toast('音声入力が使えません');return} VTEST=true; if(!V.on)micStart(); toast('話した内容の照合結果だけを表示します（記録しません）。マイクボタンで終了'); };
+function calibStep(){ const c=V.cal; if(!c)return; if(c.res.length>=3){ const sorted=[...c.res].sort((a,b)=>a-b); const med=sorted[1]; dev.lag=Math.round(med/100)/10; persist(); $('#lagIn').value=dev.lag; V.cal=null; closeSheet(); toast('遅延補正を '+dev.lag+' 秒にしました'); return; } const el=$('#calN'); if(el)el.textContent=(c.res.length+1)+' / 3'; }
+$('#calib').onclick=()=>{ if(V.mode==='none'){toast('音声入力が使えません');return} if(!V.on)micStart(); V.cal={res:[],pending:0};
+  sheet('<h2>遅延を測る <span id="calN">1 / 3</span></h2><p>下のボタンを押すのと<b>同時に</b>「はい」と言ってください。3回測って中央値を使います。</p><button class="btn pri" id="calGo" style="width:100%;height:96px;font-size:28px">押しながら「はい」</button>',s=>{ s.querySelector('#calGo').addEventListener('pointerdown',()=>{ if(V.cal)V.cal.pending=now(); beep(); }); }); };
+$('#autoMic').onchange=e=>{dev.autoMic=e.target.checked;persist()}; $('#micOff').onchange=e=>{const v=parseInt(e.target.value); if(v>=5){dev.micOff=v;persist()}};
+$('#lagIn').onchange=e=>{ const v=parseFloat(e.target.value); if(v>=0&&v<=3){dev.lag=v;persist()} };
+
+// ================= 同期（Claudeの共有データ / 端末内） =================
+const Sync={db:null,room:null,named:null,st:'local',busy:false,again:false,t:0,unsub:[],peers:0,samples:[],err:'',
+  async init(){ if(!(window.claude&&typeof window.claude.use==='function')){
+      if(FIREBASE_CONFIG){ try{ this.db=await fbDb(); this.fb=true; this.st='connecting'; this.sub(); this.clock(); setInterval(()=>{ if(!document.hidden)this.push(); },120000); }catch(e){ this.db=null; this.st='err'; this.err='firebase'; } }
+      this.ui(); return }
+    try{ DL=await window.claude.use('downloads'); }catch{}
+    try{ this.db=await window.claude.use('db'); }catch{}
+    if(this.db){ this.st='connecting'; this.sub(); }
+    try{ this.room=await window.claude.use('room'); if(this.room)this.joinRoom(); }catch{}
+    this.ui(); },
+  sub(){ for(const u of this.unsub)try{u()}catch{} this.unsub=[]; if(!this.db||dev.code==='DEMO'){this.st=this.db?'demo':'local';this.ui();return}
+    const c=dev.code; const to=setTimeout(()=>{ if(this.st==='connecting'){this.st='slow';this.ui()} },10000);
+    this.unsub.push(this.db.doc('races/'+c).onSnapshot(s=>{ if(s.metadata.fromCache)return; clearTimeout(to);
+      if(s.exists){ const d=s.data(); const cfg=d.cfg; if(cfg&&cfg.at>R.cfg.at){ const ep=R.cfg.epoch; R.cfg=JSON.parse(JSON.stringify(cfg)); if(cfg.epoch!==ep)this.epochChanged(ep); persist(); derive(); renderAll(); if(!document.activeElement?.closest?.('#v-set'))fillSettings(); } else if(cfg&&cfg.at<R.cfg.at)this.pushCfg(); }
+      else if(R.cfg.host===dev.id)this.pushCfg(); else { this.st='missing'; this.ui(); return; }
+      this.st='ok'; this.ui(); },e=>{this.st='err';this.err=e.code;this.ui()}));
+    this.unsub.push(this.db.collection('races/'+c+'/dev').onSnapshot(qs=>{ let ch=false;
+      for(const d of qs.docs){ const v=d.data(); if(!Array.isArray(v.ev))continue;
+        if(d.id===dev.id){ const have=new Set(R.mine.map(e=>e.id)); const add=v.ev.filter(e=>e&&!have.has(e.id)&&e.e===R.cfg.epoch); if(add.length){R.mine.push(...add);R.mine.sort((a,b)=>a.at-b.at);ch=true;this.push()} }
+        else { R.others[d.id]=v.ev.filter(e=>e&&typeof e.id==='string'); R.devs=R.devs||{}; R.devs[d.id]={role:typeof v.role==='string'?v.role:'',mine:Array.isArray(v.mine)?v.mine.filter(x=>typeof x==='string'):null,at:+v.at||0}; ch=true; } }
+      for(const x of qs.docChanges())if(x.type==='removed'&&x.doc.id!==dev.id){delete R.others[x.doc.id];ch=true}
+      if(ch){persist();derive();renderAll()} },e=>{this.st='err';this.err=e.code;this.ui()}));
+    this.push(); },
+  epochChanged(old){ LS.set('duath:backup:'+dev.code,{epoch:old,mine:R.mine,others:R.others,cfg:R.cfg}); R.mine=R.mine.filter(e=>e.e===R.cfg.epoch); R.others={}; CAP=null; this.push(); toast('計測がリセットされました'); },
+  pushCfg(){ if(!this.db||dev.code==='DEMO')return; this.db.doc('races/'+dev.code).set({cfg:R.cfg,at:R.cfg.at}).catch(e=>{this.err=e.code;this.ui()}); },
+  push(){ if(!this.db||dev.code==='DEMO')return; clearTimeout(this.t); this.t=setTimeout(()=>this.write(),250); this.ui(); },
+  async write(){ if(this.busy){this.again=true;return} this.busy=true; this.ui();
+    try{ await this.db.doc('races/'+dev.code+'/dev/'+dev.id).set({ev:R.mine.filter(e=>e.e===R.cfg.epoch),e:R.cfg.epoch,role:dev.role,mine:myAll()?null:dev.mine,at:Date.now()}); this.sent=R.mine.length; this.err=''; }
+    catch(e){ this.err=e.code||'error'; if(e.code==='invalid_argument'&&!this.ro){this.ro=true;toast('このアカウントは共有データに書き込めません（端末内には保存されています）')} else setTimeout(()=>this.push(),3000); }
+    this.busy=false; if(this.again){this.again=false;this.write()} this.ui(); },
+  async joinRoom(){ try{ if(this.named)await this.named.leave().catch(()=>{}); const r=await this.room.join('r-'+dev.code.toLowerCase()); this.named=r;
+      r.on('ping',m=>{ const d=m.data||{}; if(d.to===dev.id&&!m.sameTab)r.emit('pong',{to:d.from,t0:d.t0,th:now()}).catch(()=>{}); });
+      r.on('pong',m=>{ const d=m.data||{}; if(d.to!==dev.id)return; const t1=Date.now(), rtt=t1-d.t0; if(rtt>2000)return; this.samples.push({rtt,off:d.th+rtt/2-t1}); this.samples=this.samples.slice(-10); const b=[...this.samples].sort((a,b)=>a.rtt-b.rtt)[0]; OFFSET=Math.round(b.off); this.rtt=b.rtt; this.ui(); });
+      r.onPeers(c=>{ this.peers=c.peers.length; this.peerRoles=c.peers.map(p=>p.presence&&p.presence.role).filter(Boolean); this.ui(); });
+      this.presence(); clearInterval(this.pi); const ping=()=>{ if(R.cfg.host&&R.cfg.host!==dev.id)r.emit('ping',{to:R.cfg.host,from:dev.id,t0:Date.now()}).catch(()=>{}); }; ping(); setTimeout(ping,1500); this.pi=setInterval(ping,12000);
+    }catch{} },
+  async clock(){ const F=this.db._F, fs=this.db._fs, ref=F.doc(fs,'clock/'+dev.id); const S=[];
+    for(let i=0;i<4;i++){ try{ const t0=Date.now(); await F.setDoc(ref,{ts:F.serverTimestamp()}); const t1=Date.now(); const x=await F.getDocFromServer(ref); const ts=x.data()?.ts; if(ts&&t1-t0<3000)S.push({rtt:t1-t0,off:ts.toMillis()-(t0+t1)/2}); }catch{ break; } }
+    if(S.length){ const b=S.sort((a,b)=>a.rtt-b.rtt)[0]; OFFSET=Math.round(b.off); this.rtt=b.rtt; this.ui(); }
+    clearTimeout(this.ct); this.ct=setTimeout(()=>this.clock(),S.length?300000:30000); },
+  presence(){ try{ this.named&&this.named.presence({role:dev.role,pt:dev.point}).catch(()=>{}); }catch{} },
+  ui(){ const dot=$('#syncDot'), tx=$('#syncTxt'); let c='',s='端末内';
+    if(dev.code==='DEMO'){s='デモ'} else if(this.db){ if(this.st==='ok'){ c=this.busy||this.t&&this.err?'busy':'ok'; s=this.err?'未送信':'同期'+(this.peers>1?' '+this.peers+'台':''); } else if(this.st==='missing'){c='err';s='ルームなし'} else if(this.st==='slow'){c='busy';s='接続待ち'} else if(this.st==='err'){c='err';s='同期エラー'} else {c='busy';s='接続中'} }
+    if(this.fb){ const live=Object.entries(R.devs||{}).filter(([k,v])=>k!==dev.id&&Date.now()-v.at<180000); this.peers=live.length+1; this.peerRoles=[dev.role,...live.map(([k,v])=>v.role)]; if(this.st==='ok')s=this.err?'未送信':'同期 '+this.peers+'台'; }
+    dot.className='dot '+c; tx.textContent=s;
+    $('#peerInfo').textContent=this.db?(this.peers?'いま開いている端末：'+this.peers+'台'+(this.peerRoles?.length?'（'+this.peerRoles.map(r=>ROLES[r]?.[0]||r).join('・')+'）':''):'他の端末の接続を待っています'):(FIREBASE_CONFIG?'同期サーバーに接続できていません（電波を確認）。記録は端末内に保存され、つながると自動で送ります。':'同期の設定がありません（1台で使用中）。「端末データをコピー」で他の端末と手動で統合できます。');
+    $('#clockNote').textContent=this.fb?'時計補正（サーバー時刻に合わせる）：'+(this.rtt!=null?(OFFSET>=0?'+':'')+(OFFSET/1000).toFixed(2)+'秒（通信 '+this.rtt+'ms）':'未接続（端末の時計のまま）'):R.cfg.host===dev.id?'この端末が時計の基準です。':'時計補正：'+(this.rtt!=null?(OFFSET>=0?'+':'')+(OFFSET/1000).toFixed(2)+'秒（通信 '+this.rtt+'ms）':'基準端末と未接続（補正なし）'); }
+};
+$('#syncChip').onclick=()=>show('set');
+
+// ================= 設定 =================
+function fillSettings(){ const c=R.cfg; $('#raceName').textContent=c.name; $('#cName').value=c.name; $('#cL1').value=c.laps.run1; $('#cL2').value=c.laps.bike; $('#cL3').value=c.laps.run2; $('#cMin').value=c.minLap; $('#lagIn').value=dev.lag; $('#autoMic').checked=dev.autoMic!==false; $('#micOff').value=dev.micOff||15;
+  $('#codeBig').textContent=dev.code; $('#codeNote').textContent=dev.code==='DEMO'?'デモ用（共有しません）':(R.cfg.host===dev.id?'あなたが作成':'参加中');
+  const ros=[...c.ath].sort((a,b)=>a.bib-b.bib), seq=ros.every((a,k)=>+a.bib===k+1);
+  if(document.activeElement!==$('#rosText'))$('#rosText').value=ros.map(a=>(seq?'':a.bib+' ')+[a.name,...(a.alias||[])].join(', ')).join('\n');
+  $('#myNote').textContent=myAll()?'いま：全員':'いま：'+myAth().map(a=>a.name).join('・');
+  $('#rosN').textContent=c.ath.length?c.ath.length+'人':'まだ登録されていません';
+  $('#roleSel').innerHTML=Object.entries(ROLES).map(([k,v])=>'<button class="btn'+(dev.role===k?' pri':'')+'" data-role="'+k+'">'+v[0]+'</button>').join(''); }
+$('#mySet').onclick=mySheet;
+$('#roleSel').onclick=e=>{const b=e.target.closest('[data-role]'); if(b){setRole(b.dataset.role);fillSettings()}};
+function parseRoster(text){ const out=[], used=new Set(); const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  for(const l of lines){ const m=l.normalize('NFKC').match(/^(\d+)[\s.:番]+(.+)$/); const body=m?m[2]:l; const parts=body.split(/[,、，]/).map(x=>x.trim()).filter(Boolean); if(!parts.length)continue; out.push({bib:m?+m[1]:null,name:parts[0],alias:parts.slice(1)}); if(m)used.add(+m[1]); }
+  let n=1; for(const a of out){ if(a.bib==null){ while(used.has(n))n++; a.bib=n; used.add(n); } }
+  const bibs=out.map(a=>a.bib); if(new Set(bibs).size!==bibs.length)return {err:'番号が重複しています'};
+  const names=out.map(a=>a.name); if(new Set(names).size!==names.length)return {err:'同じ名前が2回あります'};
+  for(const a of out){ const old=R.cfg.ath.find(o=>o.name===a.name); a.id=old?old.id:'a'+rnd(6); }
+  return {ath:out}; }
+$('#rosSave').onclick=()=>{ const r=parseRoster($('#rosText').value); if(r.err){toast(r.err);return}
+  const gone=R.cfg.ath.filter(o=>!r.ath.some(a=>a.id===o.id)&&(D.P[o.id]?.length||D.stops.some(x=>x.a===o.id)));
+  if(gone.length&&!$('#rosSave').dataset.ok){ $('#rosSave').dataset.ok=1; toast(gone.map(a=>a.name).join('・')+' には記録があります。消してよければもう一度保存'); setTimeout(()=>delete $('#rosSave').dataset.ok,5000); return; }
+  delete $('#rosSave').dataset.ok; R.cfg={...R.cfg,ath:r.ath,at:Date.now()}; Sync.pushCfg(); rosterKey=''; changed(); $('#rosText').blur(); fillSettings(); toast(r.ath.length+'人の名簿を保存しました'); };
+$('#rosClear').onclick=()=>sheet('<h2>名簿を全部消す</h2><p>入力欄を空にします。「名簿を保存」を押すまで名簿は変わりません。</p><div class="acts"><button class="btn red" id="rcOk">入力欄を空にする</button></div>',s=>s.querySelector('#rcOk').onclick=()=>{ closeSheet(); $('#rosText').value=''; $('#rosText').focus(); });
+$('#saveCfg').onclick=()=>{ const L={run1:Math.max(1,parseInt($('#cL1').value)||1),bike:Math.max(1,parseInt($('#cL2').value)||1),run2:Math.max(1,parseInt($('#cL3').value)||1)};
+  R.cfg={...R.cfg,name:$('#cName').value.trim()||'レース',laps:L,minLap:Math.max(0,parseInt($('#cMin').value)||0),at:Date.now()}; Sync.pushCfg(); changed(); fillSettings(); toast('保存しました（全端末に反映）'); };
+function link(){ return (SHARE_URL||location.href.split('#')[0])+'#r-'+dev.code; }
+$('#copyLink').onclick=()=>navigator.clipboard.writeText(link()+'\nルームコード：'+dev.code).then(()=>toast('リンクとコードをコピーしました'),()=>toast('コピーできませんでした'));
+$('#showQr').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js',()=>window.QRCode); const q=$('#qr'); q.innerHTML=''; new QRCode(q,{text:link(),width:200,height:200,correctLevel:QRCode.CorrectLevel.M}); }catch(e){toast(e.message)} };
+function switchRace(code,fresh){ persist(); LS.set('duath:race:'+dev.code,R); dev.code=code; loadRace(code); if(fresh){R.cfg=fresh;} persist(); derive(); rosterKey=''; buildTiles(); fillSettings(); Sync.sub(); if(Sync.room)Sync.joinRoom(); renderAll(); }
+$('#newRace').onclick=()=>sheet('<h2>新しいレースを作成</h2><p>名簿・周回数・大会名を引き継いで、新しいルームコードのレースを作ります。他の計測係にはコードかQRで参加してもらいます。</p><div class="acts"><button class="btn pri" id="nrOk">作成する</button></div>',s=>s.querySelector('#nrOk').onclick=()=>{ const cfg={...JSON.parse(JSON.stringify(R.cfg)),epoch:1,host:dev.id,at:Date.now()}; switchRace(newCode(),cfg); Sync.pushCfg(); closeSheet(); toast('レース '+dev.code+' を作成'); });
+function askJoin(code){ sheet('<h2>レースに参加</h2><div class="f"><input id="jc" maxlength="4" value="'+esc(code||'')+'" placeholder="ABCD" style="font:800 36px var(--num);letter-spacing:6px;width:7em;text-transform:uppercase"></div><p class="small">参加すると、名簿と設定はそのレースのものに切り替わります。この端末の前のレースの記録は端末内に残ります。</p><div class="acts"><button class="btn pri" id="jOk">参加</button></div>',s=>s.querySelector('#jOk').onclick=()=>{ const c=s.querySelector('#jc').value.trim().toUpperCase(); if(!/^[A-Z0-9]{4}$/.test(c)){toast('4文字のコードを入力');return} const fresh=LS.get('duath:race:'+c,null)?null:{...defCfg(),host:null,at:0}; switchRace(c,fresh); closeSheet(); toast('レース '+c+' に参加'); }); }
+$('#joinBtn').onclick=()=>askJoin('');
+function checkHash(){ const m=location.hash.match(/^#r-([A-Za-z0-9]{4})$/); if(m&&m[1].toUpperCase()!==dev.code)askJoin(m[1].toUpperCase()); }
+window.addEventListener('hashchange',checkHash);
+$('#resetBtn').onclick=()=>sheet('<h2>計測リセット</h2><p>この端末を含む<b>全端末の計測記録</b>（スタート・通過・ロス・DNF）を消します。名簿・周回数・設定・ルームは残ります。</p><p class="small">消す前の記録はこの端末に1世代だけ保存されます。必要なら先に結果を書き出してください。</p><button class="btn red" id="rsGo" style="width:100%;height:64px;position:relative;overflow:hidden">長押しでリセット<i style="position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.35)"></i></button>',s=>{ const b=s.querySelector('#rsGo'), bar=b.querySelector('i'); let h=0;
+  b.addEventListener('pointerdown',()=>{ bar.style.transition='width 1.2s linear'; bar.style.width='100%'; h=setTimeout(()=>{ const old=R.cfg.epoch; R.cfg={...R.cfg,epoch:old+1,at:Date.now()}; Sync.epochChanged(old); Sync.pushCfg(); changed(); closeSheet(); show('main'); },1200); });
+  const c=()=>{clearTimeout(h);bar.style.transition='none';bar.style.width='0'}; b.addEventListener('pointerup',c); b.addEventListener('pointerleave',c); });
+$('#exportJson').onclick=()=>{ const s=JSON.stringify({v:1,code:dev.code,dev:dev.id,cfg:R.cfg,ev:R.mine}); navigator.clipboard.writeText(s).then(()=>toast('この端末の記録をコピーしました（LINE等で集計担当へ送る）'),()=>toast('コピーできませんでした')); };
+$('#importJson').onclick=()=>sheet('<h2>他の端末のデータを取り込む</h2><p class="small">他の端末で「端末データをコピー」した文字列を貼り付けます。通信できない場合の手動統合用です。</p><textarea id="ij" style="width:100%;height:160px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px"></textarea><div class="acts"><button class="btn pri" id="ijOk">取り込む</button></div>',s=>s.querySelector('#ijOk').onclick=()=>{ try{ const d=JSON.parse(s.querySelector('#ij').value); if(!Array.isArray(d.ev)||typeof d.dev!=='string')throw 0; if(d.dev===dev.id){toast('この端末自身のデータです');return} R.others[d.dev]=d.ev.filter(e=>e&&typeof e.id==='string').map(e=>({...e,e:R.cfg.epoch})); changed(); closeSheet(); toast(d.ev.length+'件を取り込みました'); }catch{ toast('形式が正しくありません'); } });
+
+// ================= デモ（前回大会の再現） =================
+const DEMO=[ // 名前, run1, T1, bike実測, 手前, 奥, T2, run2（秒）
+ ['ゆ',1080.9,18.4,2673.3,2,19,64.1,1039.1],['こまた',1079.9,22.8,2731.4,2,19,45.6,1053.4],['たまい',1104.9,39.8,2598.7,0,19,52.9,1188.8],['かない',1092.4,54.0,2769.1,6,53,50.9,1142.8],['わたなべ',1071.0,24.3,2801.6,2,0,60.1,1189.6],['しのはら',1220.5,26.6,2832.2,7,0,44.7,1272.4],['かんの',1090.2,34.4,2861.5,3,0,148.8,1440.9],['こばやし',1078.7,38.2,3022.3,0,4,44.8,1393.1],['うめき',1221.1,34.2,3089.5,20,38,24.6,1329.6],['なかの',1106.9,42.0,2761.2,6,53,66.0,null],['たきざわ',1145.7,40.6,2727.3,6,27,26.8,null],['おおしろ',null,null,null,0,0,null,null]];
+$('#demo').onclick=()=>sheet('<h2>前回大会のデータで試す</h2><p>添付の結果表の数値から、スタート・全周回の通過・手前/奥の停止と発進を記録として再現し、デモ用レース（コード DEMO、共有しない）に読み込みます。</p><div class="acts"><button class="btn pri" id="dmOk">読み込む</button></div>',s=>s.querySelector('#dmOk').onclick=()=>{ closeSheet(); loadDemo(); });
+function loadDemo(){ const cfg={...defCfg(),name:'前回大会（再現）',ath:SAMPLE.map((s,i)=>({id:'a'+(i+1),bib:i+1,name:s[0],alias:s[1]})),host:dev.id,at:Date.now()}; switchRace('DEMO',cfg); R.mine=[]; R.others={};
+  const L=cfg.laps, S=Date.now()-6000000; let n=0; const mk=(k,f)=>R.mine.push({id:'demo-'+(n++),k,at:S+n,d:'demo',e:cfg.epoch,src:'demo',...f});
+  mk('start',{t:S});
+  DEMO.forEach((r,i)=>{ const id=cfg.ath[i].id; let t=S; const laps=(tot,c,seed)=>{ const w=[];let sw=0; for(let j=0;j<c;j++){const x=1+0.06*Math.sin(seed*7+j*3.1);w.push(x);sw+=x} let acc=0; for(let j=0;j<c;j++){ acc+=j===c-1?0:Math.round(tot*1000*w[j]/sw/100)*100; mk('pass',{t:j===c-1?t+Math.round(tot*1000):t+acc,a:id}); } t+=Math.round(tot*1000); };
+    if(r[1]==null){ mk('pass',{t:S+380000+i*1000,a:id}); mk('dnf',{a:id,on:true}); return; }
+    laps(r[1],L.run1,i); mk('pass',{t:t+=Math.round(r[2]*1000),a:id}); const b0=t;
+    const lossEv=(sec,pt,at)=>{ if(!sec)return; const parts=sec>25?[Math.round(sec*0.55),sec-Math.round(sec*0.55)]:[sec]; parts.forEach((p,j)=>{ const st=b0+at+j*900000; const sid='demo-'+n; mk('stop',{t:st,a:id,p:pt,ln:0}); mk('go',{t:st+p*1000,of:sid,p:pt}); }); };
+    lossEv(r[4],'near',300000+i*7000); lossEv(r[5],'far',700000+i*5000);
+    laps(r[3],L.bike,i+3); mk('pass',{t:t+=Math.round(r[6]*1000),a:id});
+    if(r[7]==null){ mk('dnf',{a:id,on:true}); return; } laps(r[7],L.run2,i+5); });
+  persist(); derive(); renderAll(); show('res'); toast('デモを読み込みました（約1時間40分前にスタートした想定）'); }
+
+$('#resWarn').addEventListener('click',e=>{ if(e.target.closest('#showDemo'))loadDemo(); if(e.target.closest('#recRes'))reconcileSheet(); });
+$('#goLive').onclick=()=>sheet('<h2>本番のレースを作る</h2><p>記録も名簿も空の、新しいレースを作ります（新しいルームコード）。作ったら選手名簿を入力してください。デモのデータは「設定 → 前回大会で試す」でいつでも見られます。</p><div class="acts"><button class="btn pri" id="glOk">作成する</button></div>',s=>s.querySelector('#glOk').onclick=()=>{ const cfg={...JSON.parse(JSON.stringify(R.cfg)),epoch:1,host:dev.id,at:Date.now()}; if(dev.code==='DEMO'){cfg.name='デュアスロン記録会';cfg.ath=[];} switchRace(newCode(),cfg); Sync.pushCfg(); closeSheet(); show('main'); toast('レース '+dev.code+' を作成しました'); });
+// ================= 描画ループ =================
+function renderAll(){ if(!D)return; buildTiles();
+  if(VIEW==='main')renderMain(); if(VIEW==='loss')renderLoss(); if(VIEW==='res')renderRes(); if(VIEW==='log')renderLog();
+  const w=warnings().length; $('#warnBadge').textContent=D.start!=null&&w?w:''; $('#roleChip').textContent=ROLES[dev.role]?.[0]||'担当'; $('#raceName').textContent=R.cfg.name; $('#demoBar').classList.toggle('on',dev.code==='DEMO'); Sync.ui(); }
+function tick(){ if(!D)return; const c=$('#clock');
+  if(D.start==null){ c.innerHTML='0:00:00<small>.0</small>'; $('#clockState').textContent='スタート前'; }
+  else{ const [a,b]=fClock(now()-D.start); c.innerHTML=a+'<small>'+b+'</small>'; const fin=D.res.filter(r=>r.fin).length, dnf=D.res.filter(r=>r.dnf).length; $('#clockState').textContent='ゴール '+fin+' / DNF '+dnf+' / 計 '+D.res.length; }
+  $('#clockInfo').textContent=VIEW==='loss'?'ロス '+PT[dev.point]:'';
+  if(VIEW==='loss')renderLoss(); }
+setInterval(tick,100);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden){derive();renderAll()} });
+let wl=null; document.addEventListener('pointerdown',async()=>{ if(wl||!navigator.wakeLock)return; try{wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}catch{} },{passive:true});
+
+// 起動
+if(!LS.get('duath:rosterV2',false)){ LS.set('duath:rosterV2',true); if(dev.code!=='DEMO'&&R.cfg.ath.length===SAMPLE.length&&R.cfg.ath.every((a,i)=>a.name===SAMPLE[i][0])&&!R.mine.some(e=>e.k==='pass'&&e.a)){ R.cfg={...R.cfg,ath:[],at:Date.now()}; persist(); } }
+derive(); fillSettings(); if(!LS.get('duath:demoShown',false)&&!R.mine.length){LS.set('duath:demoShown',true);loadDemo();} else show(ROLES[dev.role]?.[1]||'main'); tick();
+initVoice(); Sync.init(); checkHash();
+if('serviceWorker' in navigator&&location.protocol!=='file:'){ navigator.serviceWorker.register('sw.js').then(r=>{ r.addEventListener('updatefound',()=>{ const w=r.installing; w&&w.addEventListener('statechange',()=>{ if(w.state==='installed'&&navigator.serviceWorker.controller)toast('新しい版があります。アプリを開き直すと更新されます'); }); }); }).catch(()=>{}); }
+window.__app={parseVoice,get D(){return D},get R(){return R},tables,reconcileSheet,lossSheet,recordPass,lapTap,assignQueue,lossStop,lossGo,openStops,undo,actVoice,addEv,show,loadDemo,warnings,renderLoss,set OFF(v){OFFSET=v},fT,fS};
+}
+</script>
+</body>
+</html>
