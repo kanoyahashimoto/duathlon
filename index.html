@@ -108,7 +108,7 @@ main{padding:10px 10px calc(84px + env(safe-area-inset-bottom))}
 <div id="demoBar"><span>前回大会の再現データを表示中</span><button id="goLive">本番のレースを作る</button></div>
 <main>
 <section class="view on" id="v-main">
-  <div class="hint"><button id="myBtn" style="font-weight:800;color:var(--acc);font-size:14px;height:32px">担当：全員 ▾</button><span>名前未入力 <b id="qn">0</b>　<span id="tapMode">選手タップ＝通過を記録</span></span></div>
+  <div class="hint"><button id="myBtn" style="font-weight:800;color:var(--acc);font-size:14px;height:32px">担当：全員 ▾</button><span>名前未入力 <b id="qn">0</b>　<span id="tapMode">名前を押す＝通過を記録</span></span></div>
   <div id="queue"></div>
   <div class="grid" id="gMain"></div>
   <div class="hint"><span>長押しで選手メニュー（DNF・追加・修正）</span></div>
@@ -206,10 +206,11 @@ tr.dnf td{color:var(--mute)}
 .log .what small{color:var(--mute)}
 .log li.v{opacity:.4;text-decoration:line-through}
 .log button{height:38px;padding:0 12px;border-radius:10px;background:var(--tile);font-weight:800;font-size:13px}
+.log button.un{background:var(--warn);color:#111}
 </style>
 <section class="view" id="v-log">
-  <div class="tabs" id="logTabs"><button data-f="all" class="on">すべて</button><button data-f="pass">通過</button><button data-f="loss">ロス</button><button data-f="mine">この端末</button></div>
-  <div class="acts" style="margin:0 0 8px"><button class="btn" id="addPass">＋ 計測漏れを追加</button></div>
+  <div class="tabs" id="logTabs"><button data-f="all" class="on">すべて</button><button data-f="pass">通過</button><button data-f="loss">ロスタイム</button><button data-f="mine">この端末</button></div>
+  <div class="acts" style="margin:0 0 8px"><button class="btn pri" id="nameAll" style="display:none"></button><button class="btn" id="addPass">＋ 計測漏れを追加</button></div>
   <ul class="log" id="logList"></ul>
 </section>
 
@@ -260,7 +261,7 @@ tr.dnf td{color:var(--mute)}
     <h3>音声</h3>
     <p class="small" id="voiceInfo"></p>
     <div class="f"><label>遅延補正</label><input type="number" step="0.1" min="0" max="3" id="lagIn"><span class="small">秒　LAPを押さず声だけで記録したとき、認識の遅れとしてこの秒数を引く</span></div>
-    <div class="f"><label><input type="checkbox" id="autoMic" style="width:22px;height:22px;vertical-align:middle"> ボタンでマイク自動ON</label><input type="number" min="5" max="300" id="micOff"><span class="small">秒　全員の名前が決まったあと、この秒数話さなければマイクを切る</span></div>
+    <div class="f"><label><input type="checkbox" id="autoMic" style="width:22px;height:22px;vertical-align:middle"> ロス画面でマイク自動ON</label><input type="number" min="5" max="300" id="micOff"><span class="small">秒　ロスの名前が全員決まったあと、この秒数話さなければマイクを切る</span></div>
     <div class="acts"><button class="btn" id="calib">遅延を測る</button><button class="btn" id="vTest">認識テスト</button></div>
   </div>
   <div class="card">
@@ -433,7 +434,6 @@ function recordPass(id,t,src){
   const e=addEv('pass',{t,a:id,src}); flash(id); buzz('ok'); return e;
 }
 function lapTap(t){ if(D.start==null)return; addEv('pass',{t,a:null,src:'lap'}); buzz('ok'); }
-function assignQueue(id,how){ const q=D.myq[0]; if(!q)return false; addEv('edit',{tg:q.id,a:id,src:how}); flash(id); buzz('ok'); return true; }
 function undo(){ // 自分の直近の操作を取り消す（同時操作はまとめて）
   const list=R.mine.filter(e=>e.e===R.cfg.epoch&&((e.k!=='void'&&!D.vs.get(e.id))||(e.k==='void'&&(e.r||e.g)&&D.vs.get(e.tg))));
   const last=list[list.length-1]; if(!last){toast('取り消す記録がありません');return}
@@ -476,26 +476,25 @@ function bindPress(el,onTap,onLong){ let tm=0,t0=0,tgt=null,long=false,sx=0,sy=0
 }
 
 // ================= 画面：メイン計測 =================
-bindPress($('#gMain'),(id,t)=>{ if(D.myq.length){ assignQueue(id,'tap'); } else recordPass(id,t,'tap'); },id=>athSheet(id));
+bindPress($('#gMain'),(id,t)=>recordPass(id,t,'tap'),id=>athSheet(id));
 (()=>{ const lap=$('#lap'); let hold=0,t0=0;
   lap.addEventListener('pointerdown',e=>{ e.preventDefault(); const t=now();
     if(D.start==null){ t0=t; const bar=lap.querySelector('i'); if(bar){bar.style.transition='width .7s linear';bar.style.width='100%'} hold=setTimeout(()=>{ addEv('start',{t:t0}); buzz('stop'); toast('スタート！'); },700); return; }
     lapTap(t); });
   const cancel=()=>{ clearTimeout(hold); const bar=lap.querySelector('i'); if(bar){bar.style.transition='none';bar.style.width='0'} };
-  lap.addEventListener('pointerup',()=>{ cancel(); if(D.start!=null)micEnsure(); }); lap.addEventListener('pointercancel',cancel); lap.addEventListener('pointerleave',cancel);
+  lap.addEventListener('pointerup',()=>{ cancel(); }); lap.addEventListener('pointercancel',cancel); lap.addEventListener('pointerleave',cancel);
   lap.addEventListener('contextmenu',e=>e.preventDefault());
 })();
 $('#gMain').addEventListener('click',e=>{ if(e.target.closest('#goRoster')){ show('set'); setTimeout(()=>$('#rosText').focus(),50); } });
 $('#undo').onclick=undo; $('#lossUndo').onclick=undo;
-$('#queue').addEventListener('click',e=>{ const b=e.target.closest('.q'); if(b)queueSheet(b.dataset.id); });
+$('#queue').addEventListener('click',e=>{ if(e.target.closest('.q')){ LF='pass'; show('log'); } });
 
 function renderMain(){
   const lap=$('#lap');
   if(D.start==null){ if(!lap.classList.contains('start')){lap.classList.add('start'); lap.innerHTML='<i></i>START<small>長押しでスタート</small>'} }
-  else if(lap.classList.contains('start')){ lap.classList.remove('start'); lap.innerHTML='LAP<small>人数分押して、名前を順に言う</small>'; }
+  else if(lap.classList.contains('start')){ lap.classList.remove('start'); lap.innerHTML='LAP<small>名前はあとから「履歴」で入力</small>'; }
   $('#myBtn').textContent=myAll()?'担当：全員 ▾':'担当：'+myAth().length+'人 ▾'; $('#qn').textContent=D.myq.length;
-  $('#tapMode').innerHTML=D.myq.length?'選手タップ＝<b>未割当 #1 に割当</b>':'選手タップ＝通過を記録';
-  $('#queue').innerHTML=D.myq.length?D.myq.map((q,i)=>'<button class="q'+(i?'':' first')+'" data-id="'+esc(q.id)+'">'+fT(q.t-D.start)+'</button>').join(''):'<span class="qempty">集団が来たら：LAPを人数分連打 → 来た順に名前を言う（マイクは自動でオン）。言い損ねた分はここに黄色で残るので、選手タップで割当。</span>';
+  $('#queue').innerHTML=D.myq.length?D.myq.map(q=>'<button class="q" data-id="'+esc(q.id)+'">'+fT(q.t-D.start)+'</button>').join(''):'<span class="qempty">選手が通ったら名前を押す。集団で間に合わないときはLAPを人数分押す（名前はあとから「履歴」で入力）。</span>';
   for(const r of D.res){ const el=$('#gMain .tile[data-id="'+r.a.id+'"]'); if(!el)continue; const s=r.now;
     el.dataset.seg=s.seg==='t1'||s.seg==='t2'?'tr':(s.seg==='dnf'?'tr':s.seg); el.classList.toggle('dnf',r.dnf);
     el.querySelector('.st').textContent=s.seg==='dnf'?'DNF':s.seg==='pre'?'待機':s.seg==='fin'?'FIN '+fS(r.total):s.lap?SEGN[s.seg]+' '+s.lap+'/'+s.of:SEGN[s.seg];
@@ -600,7 +599,7 @@ function tables(){ // 表の定義（画面・CSV・Excel共通）
 }
 function warnings(){ const w=[];
   if(D.start==null)w.push('スタートが記録されていません（下のボタンで前回大会の表を表示できます）');
-  if(D.queue.length)w.push('名前が未割当の通過が '+D.queue.length+' 件あります（計測画面の黄色い時刻）');
+  if(D.queue.length)w.push('名前未入力の通過が '+D.queue.length+' 件あります（「履歴」で入力）');
   for(const pt of ['near','far']){ const o=openStops(pt).length, u=D.stops.filter(x=>x.p===pt&&!x.a).length; if(o)w.push(PT[pt]+'：停止中のままのロスが '+o+' 件（発進が未記録）'); if(u)w.push(PT[pt]+'：誰のロスか未割当が '+u+' 件（ロス画面の黄色）'); }
   for(const r of D.res){ if(r.n>D.C.length)w.push(r.a.name+'：通過が設定周回より '+(r.n-D.C.length)+' 回多い（重複か周回数の確認を）'); }
   w.push(...new Set(D.lw));
@@ -630,26 +629,42 @@ $('#exXlsx').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com
 $('#exPng').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas); const w=Math.max($('#resBox').offsetWidth,$('#resTable').scrollWidth+8); const c=await html2canvas($('#resBox'),{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:2,windowWidth:Math.max(innerWidth,w+40),onclone:d=>{d.querySelector('#resBox').style.width=w+'px'}}); c.toBlob(b=>saveFile(R.cfg.name+'_'+tables()[RT].title+'_'+stamp()+'.png',b),'image/png'); }catch(e){toast(e.message)} };
 
 // ================= 画面：履歴 =================
-let LF='all';
-$('#logTabs').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){LF=b.dataset.f; $$('#logTabs button').forEach(x=>x.classList.toggle('on',x===b)); renderLog()}});
-function desc(e){ const sa=e.k==='go'&&e.of?D.stops.find(x=>x.id===e.of)?.a:e.a; const n=sa?(ath(sa)?.name||'?'):'未割当'; return e.k==='pass'?'通過 '+n:e.k==='stop'?'停止 '+n+'（'+PT[e.p]+'）':e.k==='go'?'発進 '+n+'（'+PT[e.p]+'）':e.k==='start'?'スタート':e.k==='dnf'?(e.on?'DNF ':'DNF解除 ')+n:e.k==='edit'?'修正':e.k==='void'?'取消':e.k; }
+let LF='all'; const un=e=>e.k==='pass'&&!ath(e.a);
+$('#logTabs').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){LF=b.dataset.f; renderLog()}});
+function desc(e){ const sa=e.k==='go'&&e.of?D.stops.find(x=>x.id===e.of)?.a:e.a; const n=sa?(ath(sa)?.name||'?'):'名前未入力'; return e.k==='pass'?'通過 '+n:e.k==='stop'?'停止 '+n+'（'+PT[e.p]+'）':e.k==='go'?'発進 '+n+'（'+PT[e.p]+'）':e.k==='start'?'スタート':e.k==='dnf'?(e.on?'DNF ':'DNF解除 ')+n:e.k==='edit'?'修正':e.k==='void'?'取消':e.k; }
 function renderLog(){
+  $$('#logTabs button').forEach(x=>x.classList.toggle('on',x.dataset.f===LF));
+  $('#addPass').textContent=LF==='loss'?'＋ ロスの計測漏れを追加':'＋ 計測漏れを追加';
+  $('#nameAll').style.display=LF!=='loss'&&D.queue.length?'':'none'; $('#nameAll').textContent='名前を順番に入力（'+D.queue.length+'件）';
   const ev=[...D.by.values()].filter(e=>e.k!=='void'&&e.k!=='edit').filter(e=>LF==='all'||(LF==='pass'&&(e.k==='pass'||e.k==='start'))||(LF==='loss'&&(e.k==='stop'||e.k==='go'))||(LF==='mine'&&e.d===dev.id)).sort((a,b)=>(b.t??b.at)-(a.t??a.at)).slice(0,400);
-  $('#logList').innerHTML=ev.map(e=>{ const v=D.vs.get(e.id); const tm=e.t!=null&&D.start!=null?fT(e.t-D.start):'—'; const src={lap:'LAP',tap:'タップ',voice:'音声',manual:'手入力',demo:'デモ'}[e.src]||''; return '<li class="'+(v?'v':'')+'"><span class="tm">'+tm+'</span><span class="what">'+esc(desc(e))+' <small>'+esc(src)+(e.edited?' 修正済':'')+(e.d===dev.id?'':' 他端末')+'</small></span><button data-id="'+esc(e.id)+'">'+(v?'復元':'修正')+'</button></li>'; }).join('')||'<li><span></span><span class="what">記録はまだありません</span></li>';
+  $('#logList').innerHTML=ev.map(e=>{ const v=D.vs.get(e.id); const tm=e.t!=null&&D.start!=null?fT(e.t-D.start):'—'; const src={lap:'LAP',tap:'タップ',voice:'音声',manual:'手入力',demo:'デモ'}[e.src]||''; return '<li class="'+(v?'v':'')+'"><span class="tm">'+tm+'</span><span class="what">'+esc(desc(e))+' <small>'+esc(src)+(e.edited?' 修正済':'')+(e.d===dev.id?'':' 他端末')+'</small></span><button'+(un(e)&&!v?' class="un"':'')+' data-id="'+esc(e.id)+'">'+(v?'復元':un(e)?'名前を入れる':'修正')+'</button></li>'; }).join('')||'<li><span></span><span class="what">記録はまだありません</span></li>';
 }
-$('#logList').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b)return; const id=b.dataset.id; if(D.vs.get(id)){setVoid(id,false);toast('復元しました');} else editSheet(id); });
-$('#addPass').onclick=()=>addPassSheet(null);
+$('#logList').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b)return; const id=b.dataset.id; if(D.vs.get(id)){setVoid(id,false);toast('復元しました');} else if(un(D.by.get(id)))nameSheet(id); else editSheet(id); });
+$('#nameAll').onclick=()=>{ if(D.queue.length)nameSheet(D.queue[0].id,true); };
+$('#addPass').onclick=()=>LF==='loss'?addLossSheet():addPassSheet(null);
 
 // ================= シート（ダイアログ） =================
 function sheet(html,bind){ $('#sheet').innerHTML=html+'<div class="acts"><button class="btn" data-close>閉じる</button></div>'; $('#modal').classList.add('on'); if(bind)bind($('#sheet')); }
 function closeSheet(){ $('#modal').classList.remove('on'); $('#sheet').innerHTML=''; }
 $('#modal').addEventListener('click',e=>{ if(e.target.id==='modal'||e.target.closest('[data-close]'))closeSheet(); });
-const athOpts=sel=>'<option value="">（未割当）</option>'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>'<option value="'+esc(a.id)+'"'+(a.id===sel?' selected':'')+'>'+esc(a.bib+' '+a.name)+'</option>').join('');
+const athOpts=sel=>'<option value="">（名前未入力）</option>'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>'<option value="'+esc(a.id)+'"'+(a.id===sel?' selected':'')+'>'+esc(a.bib+' '+a.name)+'</option>').join('');
 function pickGrid(){ return '<div class="grid" id="pick">'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>'<button class="tile" data-id="'+esc(a.id)+'"><span class="bib">'+esc(a.bib)+'</span><span class="nm">'+esc(a.name)+'</span></button>').join('')+'</div>'; }
-function queueSheet(qid){ const q=D.by.get(qid); if(!q)return;
-  sheet('<h2>未割当 '+fT(q.t-D.start)+'</h2><p class="small">この通過の選手を選んでください。</p>'+pickGrid()+'<div class="acts"><button class="btn red" id="qDel">この通過を削除</button></div>',s=>{
-    s.querySelector('#pick').onclick=e=>{const b=e.target.closest('[data-id]'); if(b){addEv('edit',{tg:qid,a:b.dataset.id}); closeSheet()}};
-    s.querySelector('#qDel').onclick=()=>{setVoid(qid,true);closeSheet()}; }); }
+function nameSheet(qid,seq){ const q=D.by.get(qid); if(!q)return; const t0=Date.now(); // seq：古い順に続けて入力
+  const next=()=>{ if(!seq){closeSheet();return} const nx=D.queue.find(x=>x.id!==qid&&(x.t>q.t||(x.t===q.t&&x.at>q.at))); if(nx)nameSheet(nx.id,true); else { closeSheet(); toast(D.queue.length?'最後まで進みました（残り '+D.queue.length+' 件）':'すべての名前が入りました'); } };
+  sheet('<h2>'+(D.start!=null?fT(q.t-D.start):'')+' の選手</h2><p class="small">'+(seq?'通過した順に表示します。残り <b>'+D.queue.length+'</b> 件。':'')+'この時刻に通過した選手を選んでください。</p>'+pickGrid()+'<div class="acts">'+(seq?'<button class="btn" id="qSkip">スキップ</button>':'')+'<button class="btn" id="qEdit">時刻を直す</button><button class="btn red" id="qDel">この通過を削除</button></div>',s=>{
+    s.querySelector('#pick').onclick=e=>{ const b=e.target.closest('[data-id]'); if(!b||Date.now()-t0<300)return; addEv('edit',{tg:qid,a:b.dataset.id}); buzz('ok'); next(); };
+    const sk=s.querySelector('#qSkip'); if(sk)sk.onclick=next;
+    s.querySelector('#qEdit').onclick=()=>editSheet(qid);
+    s.querySelector('#qDel').onclick=()=>{ setVoid(qid,true); next(); }; }); }
+function addLossSheet(){ const sel=new Set(); let pt=dev.point;
+  sheet('<h2>ロスの計測漏れを追加</h2><p class="small">別のタイマーや動画で測ったロスタイムを入れます。一緒に止まった選手は、まとめて選べます。</p><div class="f"><label>ロスタイム</label><input id="lT" inputmode="decimal" placeholder="例 25 / 1:05" style="width:8em"><span class="small">秒、または 分:秒</span></div><div class="seg" id="lP"><button data-p="near">手前</button><button data-p="far">奥</button></div>'+pickGrid()+'<div class="acts"><button class="btn pri" id="lOk" style="flex:1;height:56px;font-size:18px">追加</button></div>',s=>{
+    const paint=()=>{ s.querySelectorAll('#lP button').forEach(b=>b.classList.toggle('on',b.dataset.p===pt)); s.querySelectorAll('#pick [data-id]').forEach(b=>b.classList.toggle('stopped',sel.has(b.dataset.id))); s.querySelector('#lOk').textContent=sel.size?'追加（'+sel.size+'人）':'追加'; }; paint();
+    s.querySelector('#lP').onclick=e=>{ const b=e.target.closest('button'); if(b){pt=b.dataset.p;paint()} };
+    s.querySelector('#pick').onclick=e=>{ const b=e.target.closest('[data-id]'); if(!b)return; const a=b.dataset.id; sel.has(a)?sel.delete(a):sel.add(a); paint(); };
+    s.querySelector('#lOk').onclick=()=>{ const v=parseT(s.querySelector('#lT').value); if(!v){toast('ロスタイムを入力してください');return} if(!sel.size){toast('選手を選んでください');return}
+      const at=now(), g=rnd(6), b0={p:pt,src:'manual',g,at,d:dev.id,e:R.cfg.epoch}; let base=null;
+      for(const a of R.cfg.ath.map(a=>a.id).filter(a=>sel.has(a))){ const e={...b0,id:dev.id+'-'+rnd(6),k:'stop',t:at-v,a}; if(base)e.lk=base; else base=e.id; R.mine.push(e); }
+      R.mine.push({...b0,id:dev.id+'-'+rnd(6),k:'go',t:at,of:base}); changed(); closeSheet(); toast(sel.size+'人にロス '+fLoss(v)+' を追加しました'); }; }); }
 function editSheet(id){ const e=D.by.get(id); if(!e)return; const hasA=['pass','stop','go'].includes(e.k);
   sheet('<h2>'+esc(desc(e))+'</h2>'+(hasA?'<div class="f"><label>選手</label><select id="eA">'+athOpts(e.a)+'</select></div>':'')+(e.t!=null?'<div class="f"><label>'+(e.k==='start'?'時刻（基準からの秒ずらし）':'経過時間')+'</label><input id="eT" inputmode="decimal" value="'+(e.k==='start'?'0':fT(e.t-D.start))+'"></div><p class="small">'+(e.k==='start'?'スタートを遅らせる/早めるには、+1.5 や -2 のように秒で入力。':'例：18:00.9 / 1:02:03.4')+'</p>':'')+'<div class="acts"><button class="btn pri" id="eSave">保存</button><button class="btn red" id="eDel">この記録を取消</button></div>',s=>{
     s.querySelector('#eSave').onclick=()=>{ const f={tg:id}; if(hasA){const v=s.querySelector('#eA').value||null; if(v!==e.a)f.a=v;} const ti=s.querySelector('#eT'); if(ti){ if(e.k==='start'){const d=parseFloat(ti.value); if(d)f.t=e.t+Math.round(d*1000);} else {const v=parseT(ti.value); if(v==null){toast('時間の形式が違います');return} if(Math.abs(v-(e.t-D.start))>=50)f.t=D.start+v;} } if(Object.keys(f).length>1)addEv('edit',f); closeSheet(); };
@@ -718,14 +733,11 @@ function actVoice(text,toks,times,t0){
     for(const id of ids){ const x=un[k++]; if(x){ addEv('edit',{tg:x.id,a:id,src:'voice'}); parts.push({s:ath(id).name+' ← '+fLoss((x.end??now())-x.t)}); } else parts.push({s:ath(id).name+'：名前未入力の記録なし',ng:1}); }
     vShow(text,parts.length?parts:[{s:'選手名なし',ng:1}]); return;
   }
-  // メイン：未割当があれば順番に割当、なければ音声の時刻で通過記録
-  let qi=0, extra=0; const q=D.myq.slice();
+  // メイン：名前パネルと同じく、声の時刻で通過を記録（LAP分の名前は履歴から入れる）
   names.forEach((n,i)=>{ if(times[i]==null)times[i]=(i?times[i-1]:null)??(isFinite(t0)?t0:now());
-    if(q.length){ const slot=q[qi++]; if(!slot){ if(n.type==='ath'){ extra++; recordPass(n.id,q[q.length-1].t+100*extra,'voice'); parts.push({s:'追加 '+ath(n.id).name+'（LAP不足→直前のLAP時刻）',ng:1}); } else parts.push({s:'余り ？'+n.raw,ng:1}); return }
-      if(n.type==='ath'){ addEv('edit',{tg:slot.id,a:n.id,src:'voice'}); flash(n.id); parts.push({s:'#'+qi+' '+ath(n.id).name+(n.fz?'≈':'')}); } else parts.push({s:'#'+qi+' ？'+n.raw,ng:1}); }
-    else { if(D.start==null){parts.push({s:'スタート前',ng:1});return}
+    { if(D.start==null){parts.push({s:'スタート前',ng:1});return}
       if(n.type==='ath'){ const e=recordPass(n.id,times[i],'voice'); parts.push({s:ath(n.id).name+(n.fz?'≈':'')+(e?' '+fT(times[i]-D.start):' 重複'),ng:!e}); }
-      else { addEv('pass',{t:times[i],a:null,src:'voice'}); parts.push({s:'？'+n.raw+'→未割当',ng:1}); } }
+      else { addEv('pass',{t:times[i],a:null,src:'voice'}); parts.push({s:'？'+n.raw+'→名前未入力',ng:1}); } }
   });
   if(!names.length)parts.push({s:'選手名なし',ng:1});
   vShow(text,parts); buzz(parts.some(p=>p.ng)?'err':'ok');
@@ -748,9 +760,9 @@ function micStart(){
   renderMic(); }
 function micStop(){ V.auto=false; clearTimeout(V.offT); V.on=false; VTEST=false; if(V.mode==='claude')V.d.stop().catch(()=>{}); else if(V.rec){try{V.rec.stop()}catch{}} V.utt=null; renderMic(); }
 $('#mic').onclick=()=>{ if(V.mode==='none'){toast('この環境では音声入力を使えません');return} if(V.on){micStop()} else {micStart(); V.auto=false;} };
-// ボタンを押したら自動でマイクON。名前待ち・先取りが無くなって一定時間で自動OFF（周りの声を拾い続けないため）
+// ロス画面のボタンを押したら自動でマイクON。名前待ちが無くなって一定時間で自動OFF（周りの声を拾い続けないため）
 function micEnsure(){ if(V.mode==='none'||dev.autoMic===false)return; if(!V.on){ micStart(); V.auto=true; } armMicOff(); }
-function armMicOff(){ clearTimeout(V.offT); if(!V.auto)return; V.offT=setTimeout(()=>{ if(!V.auto||!V.on)return; if(D.myq.length||(VIEW==='loss'&&D.stops.some(x=>x.p===dev.point&&(!x.a||x.end==null)))){armMicOff();return} micStop(); toast('マイクを自動でオフにしました'); },(dev.micOff||15)*1000); }
+function armMicOff(){ clearTimeout(V.offT); if(!V.auto)return; V.offT=setTimeout(()=>{ if(!V.auto||!V.on)return; if((VIEW==='loss'&&D.stops.some(x=>x.p===dev.point&&(!x.a||x.end==null)))){armMicOff();return} micStop(); toast('マイクを自動でオフにしました'); },(dev.micOff||15)*1000); }
 $('#vTest').onclick=()=>{ if(V.mode==='none'){toast('音声入力が使えません');return} VTEST=true; if(!V.on)micStart(); toast('話した内容の照合結果だけを表示します（記録しません）。マイクボタンで終了'); };
 function calibStep(){ const c=V.cal; if(!c)return; if(c.res.length>=3){ const sorted=[...c.res].sort((a,b)=>a-b); const med=sorted[1]; dev.lag=Math.round(med/100)/10; persist(); $('#lagIn').value=dev.lag; V.cal=null; closeSheet(); toast('遅延補正を '+dev.lag+' 秒にしました'); return; } const el=$('#calN'); if(el)el.textContent=(c.res.length+1)+' / 3'; }
 $('#calib').onclick=()=>{ if(V.mode==='none'){toast('音声入力が使えません');return} if(!V.on)micStart(); V.cal={res:[],pending:0};
@@ -891,7 +903,7 @@ derive(); fillSettings(); show(ROLES[dev.role]?.[1]||'main'); tick();
 })();
 initVoice(); Sync.init(); checkHash();
 if('serviceWorker' in navigator&&location.protocol!=='file:'){ navigator.serviceWorker.register('sw.js').then(r=>{ r.addEventListener('updatefound',()=>{ const w=r.installing; w&&w.addEventListener('statechange',()=>{ if(w.state==='installed'&&navigator.serviceWorker.controller)toast('新しい版があります。アプリを開き直すと更新されます'); }); }); }).catch(()=>{}); }
-window.__app={parseVoice,get D(){return D},get R(){return R},tables,reconcileSheet,lossSheet,recordPass,lapTap,assignQueue,lossStop,lossGo,openStops,undo,actVoice,addEv,show,loadDemo,warnings,renderLoss,set OFF(v){OFFSET=v},fT,fS};
+window.__app={parseVoice,get D(){return D},get R(){return R},tables,reconcileSheet,lossSheet,recordPass,lapTap,lossStop,lossGo,openStops,undo,actVoice,addEv,show,loadDemo,warnings,renderLoss,set OFF(v){OFFSET=v},fT,fS};
 }
 </script>
 </body>
