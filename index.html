@@ -838,8 +838,9 @@ function askJoin(code){ sheet('<h2>レースに参加</h2><div class="f"><input 
 $('#joinBtn').onclick=()=>askJoin('');
 function checkHash(){ const m=location.hash.match(/^#r-([A-Za-z0-9]{4})$/); if(m&&m[1].toUpperCase()!==dev.code)askJoin(m[1].toUpperCase()); }
 window.addEventListener('hashchange',checkHash);
+function resetRecords(){ const old=R.cfg.epoch; R.cfg={...R.cfg,epoch:old+1,at:Date.now()}; Sync.epochChanged(old); Sync.pushCfg(); changed(); }
 $('#resetBtn').onclick=()=>sheet('<h2>計測リセット</h2><p>この端末を含む<b>全端末の計測記録</b>（スタート・通過・ロス・DNF）を消します。名簿・周回数・設定・ルームは残ります。</p><p class="small">消す前の記録はこの端末に1世代だけ保存されます。必要なら先に結果を書き出してください。</p><button class="btn red" id="rsGo" style="width:100%;height:64px;position:relative;overflow:hidden">長押しでリセット<i style="position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.35)"></i></button>',s=>{ const b=s.querySelector('#rsGo'), bar=b.querySelector('i'); let h=0;
-  b.addEventListener('pointerdown',()=>{ bar.style.transition='width 1.2s linear'; bar.style.width='100%'; h=setTimeout(()=>{ const old=R.cfg.epoch; R.cfg={...R.cfg,epoch:old+1,at:Date.now()}; Sync.epochChanged(old); Sync.pushCfg(); changed(); closeSheet(); show('main'); },1200); });
+  b.addEventListener('pointerdown',()=>{ bar.style.transition='width 1.2s linear'; bar.style.width='100%'; h=setTimeout(()=>{ resetRecords(); closeSheet(); show('main'); },1200); });
   const c=()=>{clearTimeout(h);bar.style.transition='none';bar.style.width='0'}; b.addEventListener('pointerup',c); b.addEventListener('pointerleave',c); });
 $('#exportJson').onclick=()=>{ const s=JSON.stringify({v:1,code:dev.code,dev:dev.id,cfg:R.cfg,ev:R.mine}); navigator.clipboard.writeText(s).then(()=>toast('この端末の記録をコピーしました（LINE等で集計担当へ送る）'),()=>toast('コピーできませんでした')); };
 $('#importJson').onclick=()=>sheet('<h2>他の端末のデータを取り込む</h2><p class="small">他の端末で「端末データをコピー」した文字列を貼り付けます。通信できない場合の手動統合用です。</p><textarea id="ij" style="width:100%;height:160px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px"></textarea><div class="acts"><button class="btn pri" id="ijOk">取り込む</button></div>',s=>s.querySelector('#ijOk').onclick=()=>{ try{ const d=JSON.parse(s.querySelector('#ij').value); if(!Array.isArray(d.ev)||typeof d.dev!=='string')throw 0; if(d.dev===dev.id){toast('この端末自身のデータです');return} R.others[d.dev]=d.ev.filter(e=>e&&typeof e.id==='string').map(e=>({...e,e:R.cfg.epoch})); changed(); closeSheet(); toast(d.ev.length+'件を取り込みました'); }catch{ toast('形式が正しくありません'); } });
@@ -877,7 +878,14 @@ let wl=null; document.addEventListener('pointerdown',async()=>{ if(wl||!navigato
 
 // 起動
 if(!LS.get('duath:rosterV2',false)){ LS.set('duath:rosterV2',true); if(dev.code!=='DEMO'&&R.cfg.ath.length===SAMPLE.length&&R.cfg.ath.every((a,i)=>a.name===SAMPLE[i][0])&&!R.mine.some(e=>e.k==='pass'&&e.a)){ R.cfg={...R.cfg,ath:[],at:Date.now()}; persist(); } }
-derive(); fillSettings(); if(!LS.get('duath:demoShown',false)&&!R.mine.length){LS.set('duath:demoShown',true);loadDemo();} else show(ROLES[dev.role]?.[1]||'main'); tick();
+derive(); fillSettings(); show(ROLES[dev.role]?.[1]||'main'); tick();
+// 前回の計測が残ったまま開いたとき（最後の記録から3時間以上たっている）は、続けるか新しく始めるかを聞く
+(function staleCheck(){ if(D.start==null)return; const last=Math.max(...allEv().map(e=>e.at||0)); if(now()-last<3*3600e3)return;
+  const ago=Math.round((now()-D.start)/3600e3), demo=dev.code==='DEMO';
+  sheet('<h2>前回の計測が残っています</h2><p>'+esc(R.cfg.name)+' のスタートから約'+ago+'時間たっています。</p>'+(demo?'<p class="small">今はデモのレースです。</p>':'<p class="small">「新しく計測を始める」は名簿・設定・ルームを残して計測記録だけを消します（同じルームの全端末から消えます）。消す前の記録はこの端末に1世代保存されます。</p>')+'<div class="acts"><button class="btn pri" id="stNew">'+(demo?'本番のレースを作る':'新しく計測を始める')+'</button><button class="btn" id="stKeep">続きから見る</button></div>',sh=>{
+    sh.querySelector('#stKeep').onclick=closeSheet;
+    sh.querySelector('#stNew').onclick=()=>{ if(demo){ $('#goLive').onclick(); return; } resetRecords(); closeSheet(); show('main'); toast('計測記録をリセットしました'); }; });
+})();
 initVoice(); Sync.init(); checkHash();
 if('serviceWorker' in navigator&&location.protocol!=='file:'){ navigator.serviceWorker.register('sw.js').then(r=>{ r.addEventListener('updatefound',()=>{ const w=r.installing; w&&w.addEventListener('statechange',()=>{ if(w.state==='installed'&&navigator.serviceWorker.controller)toast('新しい版があります。アプリを開き直すと更新されます'); }); }); }).catch(()=>{}); }
 window.__app={parseVoice,get D(){return D},get R(){return R},tables,reconcileSheet,lossSheet,recordPass,lapTap,assignQueue,lossStop,lossGo,openStops,undo,actVoice,addEv,show,loadDemo,warnings,renderLoss,set OFF(v){OFFSET=v},fT,fS};
