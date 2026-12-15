@@ -108,7 +108,7 @@ main{padding:10px 10px calc(84px + env(safe-area-inset-bottom))}
 <div id="demoBar"><span>前回大会の再現データを表示中</span><button id="goLive">本番のレースを作る</button></div>
 <main>
 <section class="view on" id="v-main">
-  <div class="hint"><button id="myBtn" style="font-weight:800;color:var(--acc);font-size:14px;height:32px">担当：全員 ▾</button><span>名前待ち <b id="qn">0</b>　<span id="tapMode">選手タップ＝通過を記録</span></span></div>
+  <div class="hint"><button id="myBtn" style="font-weight:800;color:var(--acc);font-size:14px;height:32px">担当：全員 ▾</button><span>名前未入力 <b id="qn">0</b>　<span id="tapMode">選手タップ＝通過を記録</span></span></div>
   <div id="queue"></div>
   <div class="grid" id="gMain"></div>
   <div class="hint"><span>長押しで選手メニュー（DNF・追加・修正）</span></div>
@@ -156,9 +156,9 @@ main{padding:10px 10px calc(84px + env(safe-area-inset-bottom))}
   <div id="laneRow"><div id="newStop"><button class="lb" id="nsBtn">停止</button><div class="tip">ここを<br>押す</div></div><div id="lanes"></div></div>
   <div class="scale"><span>↓ 止まっている時間（下端＝60秒）</span><span>色の丸を押す＝その組だけ発進</span></div>
   <button id="allGo" disabled>一斉発進<small>止まっている全員を同じ時刻で終了</small></button>
-  <div class="hint" style="margin-top:14px"><span>ロスの記録（新しい順）・名前待ち <b id="lqn">0</b>　<small>名前を言うか、タップで選手を選ぶ</small></span><button id="lossUndo" style="font-weight:800;color:var(--acc);height:36px">1つ取り消す</button></div>
+  <div class="hint" style="margin-top:14px"><span>ロスの記録（新しい順）・名前未入力 <b id="lqn">0</b>　<small>名前を言うか、タップで選手を選ぶ</small></span><button id="lossUndo" style="font-weight:800;color:var(--acc);height:36px">1つ取り消す</button></div>
   <div id="lq"></div>
-  <button class="btn pri" id="recOpen" style="width:100%;margin-top:12px;height:52px">あとでまとめて照合（名前待ち <span id="recN">0</span> 件）</button>
+  <button class="btn pri" id="recOpen" style="width:100%;margin-top:12px;height:52px">あとでまとめて照合（名前未入力 <span id="recN">0</span> 件）</button>
   <button class="btn" id="lossReset" style="width:100%;margin-top:12px;border:2px solid var(--stop);color:var(--stop);background:transparent">この地点（<span id="lrPt">手前</span>）のロスを全部リセット</button>
   <details id="lossSum"><summary>選手別のロス合計</summary><div class="scroll" id="lossTbl"></div></details>
 </section>
@@ -182,6 +182,8 @@ tr.dnf td{color:var(--mute)}
 .btn.pri{background:var(--acc);color:#fff}.btn.red{background:var(--stop);color:#fff}
 #resTitle{font-size:28px;line-height:1.1;font-weight:800;margin:4px 0 10px}
 #resBox{background:var(--bg);padding:4px}
+.lapT .n{position:sticky;left:0;z-index:1;background:var(--bg);border-right:2px solid var(--line)}
+.lapT .c-run1{background:rgba(31,95,255,.13)}.lapT .c-t1,.lapT .c-t2{background:rgba(120,128,140,.26)}.lapT .c-bike{background:rgba(255,120,0,.15)}.lapT .c-run2{background:rgba(122,44,255,.14)}.lapT .c-over{background:rgba(224,16,43,.2)}
 </style>
 <section class="view" id="v-res">
   <div class="tabs" id="resTabs"></div>
@@ -257,8 +259,8 @@ tr.dnf td{color:var(--mute)}
   <div class="card">
     <h3>音声</h3>
     <p class="small" id="voiceInfo"></p>
-    <div class="f"><label>遅延補正</label><input type="number" step="0.1" min="0" max="3" id="lagIn"><span class="small">秒（音声だけで記録した時刻から引く）</span></div>
-    <div class="f"><label><input type="checkbox" id="autoMic" style="width:22px;height:22px;vertical-align:middle"> ボタンでマイク自動ON</label><input type="number" min="5" max="300" id="micOff"><span class="small">秒、名前待ちが無ければ自動OFF</span></div>
+    <div class="f"><label>遅延補正</label><input type="number" step="0.1" min="0" max="3" id="lagIn"><span class="small">秒　LAPを押さず声だけで記録したとき、認識の遅れとしてこの秒数を引く</span></div>
+    <div class="f"><label><input type="checkbox" id="autoMic" style="width:22px;height:22px;vertical-align:middle"> ボタンでマイク自動ON</label><input type="number" min="5" max="300" id="micOff"><span class="small">秒　全員の名前が決まったあと、この秒数話さなければマイクを切る</span></div>
     <div class="acts"><button class="btn" id="calib">遅延を測る</button><button class="btn" id="vTest">認識テスト</button></div>
   </div>
   <div class="card">
@@ -506,7 +508,7 @@ function coverage(){ // 他の端末（A担当）が測っている選手
 function mySheet(){ const sel=new Set(myAll()?[]:dev.mine); const cov=coverage();
   const paint=s=>{ for(const a of R.cfg.ath){ const el=s.querySelector('#pick [data-id="'+a.id+'"]'); if(!el)continue; el.classList.toggle('stopped',sel.has(a.id)); el.classList.toggle('dim',!sel.has(a.id)&&!!cov[a.id]); }
     const miss=R.cfg.ath.filter(a=>!sel.has(a.id)&&!cov[a.id]); s.querySelector('#myInfo').innerHTML=sel.size?'<b>'+sel.size+'人</b>を測ります。'+(miss.length&&Object.keys(R.devs||{}).length?'<br>誰も担当していない選手：'+miss.map(a=>esc(a.name)).join('・'):''):'選んでいないので<b>全員</b>を測ります。'; };
-  sheet('<h2>この端末で測る選手</h2><p class="small">自分が担当する選手だけをタップ（もう一度で解除）。計測画面にはその選手だけが大きく表示され、音声もその選手だけと照合します。LAPの名前待ちも<b>この端末の分だけ</b>です。<br>薄い選手＝他の計測係が担当中。</p>'+pickGrid()+'<p class="small" id="myInfo"></p><div class="acts"><button class="btn pri" id="myOk" style="flex:1;height:56px;font-size:18px">決定</button><button class="btn" id="myAllB" style="height:56px">全員を測る</button></div>',s=>{
+  sheet('<h2>この端末で測る選手</h2><p class="small">自分が担当する選手だけをタップ（もう一度で解除）。計測画面にはその選手だけが大きく表示され、音声もその選手だけと照合します。LAPの名前未入力の記録も<b>この端末の分だけ</b>です。<br>薄い選手＝他の計測係が担当中。</p>'+pickGrid()+'<p class="small" id="myInfo"></p><div class="acts"><button class="btn pri" id="myOk" style="flex:1;height:56px;font-size:18px">決定</button><button class="btn" id="myAllB" style="height:56px">全員を測る</button></div>',s=>{
     paint(s);
     s.querySelector('#pick').onclick=e=>{ const b=e.target.closest('[data-id]'); if(!b)return; const a=b.dataset.id; sel.has(a)?sel.delete(a):sel.add(a); buzz('ok'); paint(s); };
     s.querySelector('#myOk').onclick=()=>{ dev.mine=sel.size?[...sel]:null; persist(); Sync.push(); rosterKey=''; LEXK=''; closeSheet(); renderAll(); fillSettings(); toast(sel.size?sel.size+'人を担当にしました':'全員を測ります'); };
@@ -532,7 +534,7 @@ const whoOf=x=>{ const b=x.lk?D.stops.find(s=>s.id===x.lk)||x:x; return [b.a,...
 function lossSheet(id,mode){ let x=D.stops.find(s=>s.id===id); if(!x)return; if(x.lk)x=D.stops.find(s=>s.id===x.lk)||x; const base=x; const dur=(x.end??now())-x.t;
   const copies=D.stops.filter(s=>s.lk===base.id); const sel=new Set(whoOf(base));
   const unN=D.stops.filter(y=>!y.lk&&!y.a).length;
-  sheet((mode==='rec'?'<p class="small" style="margin:0 0 4px"><b>ロス照合</b>　名前待ち 残り '+unN+' 件</p>':'')+'<h2>ロス '+fLoss(dur)+(x.end==null?'（停止中）':'')+'</h2><p class="small">'+PT[x.p]+'　停止 '+(D.start!=null?fT(x.t-D.start)+'（'+fWall(x.t)+'）':'')+(x.end!=null?'　→　発進 '+(D.start!=null?fT(x.end-D.start)+'（'+fWall(x.end)+'）':'')+(x.eg?'　一斉発進':''):'')+'<br><b>このロスの選手をタップで選ぶ（複数OK）</b>。一緒に止まった全員に同じロスが入ります。</p>'+pickGrid()+'<div class="acts"><button class="btn pri" id="lsOk" style="flex:1;height:56px;font-size:18px">決定</button>'+(mode==='rec'?'<button class="btn" id="lsSkip" style="height:56px">スキップ</button>':'')+'</div><div class="acts">'+(x.end==null?'<button class="btn" id="lsGo">この組だけ発進</button>':'')+'<button class="btn red" id="lsDel">このロスを削除</button></div>',s=>{
+  sheet((mode==='rec'?'<p class="small" style="margin:0 0 4px"><b>ロス照合</b>　名前未入力 残り '+unN+' 件</p>':'')+'<h2>ロス '+fLoss(dur)+(x.end==null?'（停止中）':'')+'</h2><p class="small">'+PT[x.p]+'　停止 '+(D.start!=null?fT(x.t-D.start)+'（'+fWall(x.t)+'）':'')+(x.end!=null?'　→　発進 '+(D.start!=null?fT(x.end-D.start)+'（'+fWall(x.end)+'）':'')+(x.eg?'　一斉発進':''):'')+'<br><b>このロスの選手をタップで選ぶ（複数OK）</b>。一緒に止まった全員に同じロスが入ります。</p>'+pickGrid()+'<div class="acts"><button class="btn pri" id="lsOk" style="flex:1;height:56px;font-size:18px">決定</button>'+(mode==='rec'?'<button class="btn" id="lsSkip" style="height:56px">スキップ</button>':'')+'</div><div class="acts">'+(x.end==null?'<button class="btn" id="lsGo">この組だけ発進</button>':'')+'<button class="btn red" id="lsDel">このロスを削除</button></div>',s=>{
     const paint=()=>{ for(const r of D.res){ const el=s.querySelector('#pick [data-id="'+r.a.id+'"]'); if(el){ el.classList.toggle('dim',r.now.seg!=='bike'&&!sel.has(r.a.id)); el.classList.toggle('stopped',sel.has(r.a.id)); } } s.querySelector('#lsOk').textContent=sel.size?'決定（'+sel.size+'人）':'決定（未割当のまま）'; };
     paint();
     s.querySelector('#pick').onclick=e=>{const b=e.target.closest('[data-id]'); if(!b)return; const a=b.dataset.id; sel.has(a)?sel.delete(a):sel.add(a); buzz('ok'); paint(); };
@@ -551,7 +553,7 @@ function reconcileSheet(){ const base=D.stops.filter(x=>!x.lk).sort((a,b)=>a.t-b
   const grp={}; let gi=0; for(const x of base) if(x.eg){ const k=x.p+'|'+x.end; if(!(k in grp))grp[k]='組'+String.fromCharCode(65+(gi++%26)); }
   const rows=(REC_ALL?base:un).map(x=>{ const g=x.eg?grp[x.p+'|'+x.end]:''; const who=whoOf(x).map(a=>ath(a)?.name||'?').join('・');
     return '<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(x.t-D.start):'')+'<small>'+PT[x.p]+'・'+fWall(x.t)+' 停止'+(g?'・'+g+'（一斉発進）':'')+'</small></span><span class="d">'+(x.end!=null?fLoss(x.end-x.t):'停止中')+'</span><span class="n">'+(who?esc(who)+' ▾':'誰？選ぶ ▾')+'</span></button>'; }).join('');
-  sheet('<h2>ロス照合</h2><p class="small">手前・奥のロスを止まった順に並べています。同じ「組」は一斉発進で一緒に終わったロスです。<br>名前待ち <b>'+un.length+'</b> 件／全 '+base.length+' 件</p><div class="acts" style="margin:0 0 10px">'+(un.length?'<button class="btn pri" id="recGo" style="flex:1;height:56px;font-size:18px">名前待ちを順番に入力</button>':'')+'<button class="btn" id="recAll">'+(REC_ALL?'名前待ちだけ表示':'すべて表示')+'</button></div><div id="recList" style="display:flex;flex-direction:column;gap:6px">'+(rows||'<p class="small">'+(base.length?'名前待ちのロスはありません。「すべて表示」で入力済みも確認・修正できます。':'ロスの記録はまだありません。')+'</p>')+'</div>',s=>{
+  sheet('<h2>ロス照合</h2><p class="small">手前・奥のロスを止まった順に並べています。同じ「組」は一斉発進で一緒に終わったロスです。<br>名前未入力 <b>'+un.length+'</b> 件／全 '+base.length+' 件</p><div class="acts" style="margin:0 0 10px">'+(un.length?'<button class="btn pri" id="recGo" style="flex:1;height:56px;font-size:18px">名前未入力の分を順番に入力</button>':'')+'<button class="btn" id="recAll">'+(REC_ALL?'名前未入力だけ表示':'すべて表示')+'</button></div><div id="recList" style="display:flex;flex-direction:column;gap:6px">'+(rows||'<p class="small">'+(base.length?'名前未入力のロスはありません。「すべて表示」で入力済みも確認・修正できます。':'ロスの記録はまだありません。')+'</p>')+'</div>',s=>{
     const go=s.querySelector('#recGo'); if(go)go.onclick=()=>{ closeSheet(); lossSheet(un[0].id,'rec'); };
     s.querySelector('#recAll').onclick=()=>{ REC_ALL=!REC_ALL; reconcileSheet(); };
     s.querySelector('#recList').onclick=e=>{ const b=e.target.closest('.lc'); if(b){ closeSheet(); lossSheet(b.dataset.id,'rec'); } }; }); }
@@ -568,7 +570,7 @@ function renderLoss(){
   $('#lqn').textContent=unAll.length;
   const key=JSON.stringify([pt,D.start,done.map(x=>[x.id,whoOf(x).join(),x.end])]);
   if(renderLoss.k!==key){ renderLoss.k=key; const show=[...done].reverse();
-    $('#lq').innerHTML=show.length?show.map(x=>'<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(x.t-D.start):'')+'<small>'+fWall(x.t)+' 停止'+(x.eg?'・一斉発進':'')+'</small></span><span class="d">'+fLoss(x.end-x.t)+'</span><span class="n">'+(x.a?esc(whoOf(x).map(a=>ath(a)?.name||'?').join('・'))+' ▾':'誰？選ぶ ▾')+'</span></button>').join(''):'<span class="qempty">終わったロスが、止まった時刻つきでここに並びます。黄色は名前待ち。</span>';
+    $('#lq').innerHTML=show.length?show.map(x=>'<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(x.t-D.start):'')+'<small>'+fWall(x.t)+' 停止'+(x.eg?'・一斉発進':'')+'</small></span><span class="d">'+fLoss(x.end-x.t)+'</span><span class="n">'+(x.a?esc(whoOf(x).map(a=>ath(a)?.name||'?').join('・'))+' ▾':'誰？選ぶ ▾')+'</span></button>').join(''):'<span class="qempty">終わったロスが、止まった時刻つきでここに並びます。黄色は名前未入力。</span>';
     $('#lossTbl').innerHTML='<table><thead><tr><th class="n">選手</th><th>手前</th><th>奥</th><th>合計</th></tr></thead><tbody>'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>{const L=D.loss[a.id]; return '<tr><td class="n">'+esc(a.name)+'</td><td>'+fLoss(L.near.sum)+(L.near.n?' ('+L.near.n+')':'')+'</td><td>'+fLoss(L.far.sum)+(L.far.n?' ('+L.far.n+')':'')+'</td><td>'+fLoss(L.near.sum+L.far.sum)+'</td></tr>'}).join('')+'</tbody></table>'; }
 }
 
@@ -590,8 +592,8 @@ function tables(){ // 表の定義（画面・CSV・Excel共通）
     rows:[...rows].sort((a,b)=>(a.total??1e15)-(b.total??1e15)||(b.n-a.n)||a.a.bib-b.a.bib).map(r=>[r.rk??(r.dnf?'DNF':'—'),r.a.name,r.total!=null?fS(r.total):'',fT(r.run1),fT(r.t1),fT(r.bike),fT(r.t2),fT(r.run2)])};
   const seg=(k,name)=>({title:name+'順位',head:['順位','選手名',name,'総合順位'],rows:sorted(k).map(r=>[r['rk_'+k]??'',r.a.name+(r.dnf?'（DNF）':''),fT(r[k]),tot(r)])});
   const bike={title:'バイク順位',head:['順位','選手名','実測','ロス手前','ロス奥','換算後','総合順位'],rows:sorted('bike').map(r=>[r.rk_bike??'',r.a.name+(r.dnf?'（DNF）':''),fT(r.raw),r.raw!=null||r.near?fLoss(r.near):'',r.raw!=null||r.far?fLoss(r.far):'',fT(r.bike),tot(r)])};
-  const laps={title:'周回別ラップ',head:['選手名','種目','周回','ラップ','累積'],rows:[]};
-  for(const r of [...rows].sort((a,b)=>a.a.bib-b.a.bib)) for(const l of r.laps) laps.rows.push([r.a.name,SEGN[l.seg]||'超過',l.lap?l.lap+'/'+l.of:'',fT(l.split),fT(l.cum)]);
+  const SG={run1:'R1',bike:'B',run2:'R2'}, over=Math.max(0,...rows.map(r=>r.laps.length-D.C.length)), lapC=[...D.C,...Array.from({length:over},()=>({seg:'over'}))];
+  const laps={title:'周回別ラップ',cols:['',...lapC.map(c=>c.seg)],head:['選手名',...lapC.map(c=>c.lap?c.lap+'('+SG[c.seg]+')':SEGN[c.seg]||'超過')],rows:[...rows].sort((a,b)=>a.a.bib-b.a.bib).map(r=>[r.a.name+(r.dnf?'（DNF）':''),...lapC.map((c,j)=>fT(r.laps[j]?.split))])};
   const nowT={title:'現在の状況',head:['番号','選手名','状況','残り周回','最終通過','前ラップ','ロス計'],rows:[...rows].sort((a,b)=>a.a.bib-b.a.bib).map(r=>{const s=r.now; const rem=s.lap?(s.of-s.lap+1)+'周':''; return [r.a.bib,r.a.name,s.seg==='dnf'?'DNF':s.seg==='pre'?'スタート前':s.seg==='fin'?'ゴール':s.lap?SEGN[s.seg]+' '+s.lap+'周目':SEGN[s.seg]+' 中',rem,r.last!=null?fT(r.last-D.start):'',fT(r.lastSplit),fLoss(r.near+r.far)]})};
   const lossT={title:'ロス明細',head:['地点','停止','発進','ロス','選手名','停止時刻','発進方法'],rows:[...D.stops].sort((a,b)=>a.p.localeCompare(b.p)||a.t-b.t).map(x=>[PT[x.p],D.start!=null?fT(x.t-D.start):'',x.end!=null&&D.start!=null?fT(x.end-D.start):'停止中',x.end!=null?fLoss(x.end-x.t):'',x.a?ath(x.a)?.name||'?':'（未割当）',fWall(x.t),x.end==null?'':x.eg?'一斉':'個別'])};
   return {all,run1:seg('run1','Run1'),bike,run2:seg('run2','Run2'),laps,loss:lossT,now:nowT};
@@ -607,10 +609,11 @@ function renderRes(){
   $$('#resTabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===RT));
   const w=warnings(), fin=D.res.filter(r=>r.fin||r.dnf).length;
   const recU=D.stops.filter(y=>!y.lk&&!y.a).length;
-  $('#resWarn').innerHTML=(recU?'<div class="acts" style="margin:0 0 10px"><button class="btn pri" id="recRes">ロスを照合する（名前待ち '+recU+' 件）</button></div>':'')+(D.start==null?'<div class="acts" style="margin:0 0 10px"><button class="btn pri" id="showDemo">前回大会のデータで表を表示</button></div>':'')+(w.length?'<div class="warn"><b>確認が必要</b><ul>'+w.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>':(fin===D.res.length&&D.res.length?'<div class="warn ok"><b>全員ゴールまたはDNF。結果表は完成です。</b></div>':''));
+  $('#resWarn').innerHTML=(recU?'<div class="acts" style="margin:0 0 10px"><button class="btn pri" id="recRes">ロスを照合する（名前未入力 '+recU+' 件）</button></div>':'')+(D.start==null?'<div class="acts" style="margin:0 0 10px"><button class="btn pri" id="showDemo">前回大会のデータで表を表示</button></div>':'')+(w.length?'<div class="warn"><b>確認が必要</b><ul>'+w.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>':(fin===D.res.length&&D.res.length?'<div class="warn ok"><b>全員ゴールまたはDNF。結果表は完成です。</b></div>':''));
   const T=tables()[RT]; $('#resTitle').textContent=R.cfg.name+'　'+T.title;
   const nameCol=T.head.indexOf('選手名');
-  $('#resTable').innerHTML='<table><thead><tr>'+T.head.map((h,i)=>'<th'+(i===nameCol?' class="n"':'')+'>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+T.rows.map(r=>'<tr'+(String(r[0])==='DNF'?' class="dnf"':'')+'>'+r.map((c,i)=>'<td class="'+(i===nameCol?'n':'')+(i===0&&!['laps','now','loss'].includes(RT)?' rk':'')+(RT==='all'&&i===2||RT==='bike'&&i===5?' tot':'')+'">'+esc(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+  const cc=i=>T.cols?.[i]?' c-'+T.cols[i]:'';
+  $('#resTable').innerHTML='<table'+(RT==='laps'?' class="lapT"':'')+'><thead><tr>'+T.head.map((h,i)=>'<th class="'+(i===nameCol?'n':'')+cc(i)+'">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+T.rows.map(r=>'<tr'+(String(r[0])==='DNF'?' class="dnf"':'')+'>'+r.map((c,i)=>'<td class="'+(i===nameCol?'n':'')+(i===0&&!['laps','now','loss'].includes(RT)?' rk':'')+(RT==='all'&&i===2||RT==='bike'&&i===5?' tot':'')+cc(i)+'">'+esc(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
 }
 
 // ================= 書き出し =================
@@ -624,7 +627,7 @@ const stamp=()=>{const d=new Date();return d.getFullYear()+pad(d.getMonth()+1)+p
 $('#exCopy').onclick=()=>{ const T=tables()[RT]; const tsv=[T.head,...T.rows].map(r=>r.join('\t')).join('\n'); navigator.clipboard.writeText(tsv).then(()=>toast('コピーしました。Excel・スプレッドシートに貼り付けできます'),()=>toast('コピーできませんでした')); };
 $('#exCsv').onclick=()=>{ const T=tables()[RT]; const csv='﻿'+[T.head,...T.rows].map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\r\n'); saveFile(R.cfg.name+'_'+T.title+'_'+stamp()+'.csv',csv); };
 $('#exXlsx').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX); const tb=tables(), wb=XLSX.utils.book_new(); for(const k of ['all','run1','bike','run2','laps','loss']){ const T=tb[k]; const ws=XLSX.utils.aoa_to_sheet([T.head,...T.rows]); ws['!cols']=T.head.map((h,i)=>({wch:i===1||h==='選手名'?12:9})); XLSX.utils.book_append_sheet(wb,ws,T.title.slice(0,30)); } const buf=XLSX.write(wb,{type:'array',bookType:'xlsx'}); await saveFile(R.cfg.name+'_結果_'+stamp()+'.xlsx',new Blob([buf])); }catch(e){toast(e.message)} };
-$('#exPng').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas); const c=await html2canvas($('#resBox'),{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:2}); c.toBlob(b=>saveFile(R.cfg.name+'_'+tables()[RT].title+'_'+stamp()+'.png',b),'image/png'); }catch(e){toast(e.message)} };
+$('#exPng').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas); const w=Math.max($('#resBox').offsetWidth,$('#resTable').scrollWidth+8); const c=await html2canvas($('#resBox'),{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:2,windowWidth:Math.max(innerWidth,w+40),onclone:d=>{d.querySelector('#resBox').style.width=w+'px'}}); c.toBlob(b=>saveFile(R.cfg.name+'_'+tables()[RT].title+'_'+stamp()+'.png',b),'image/png'); }catch(e){toast(e.message)} };
 
 // ================= 画面：履歴 =================
 let LF='all';
@@ -712,7 +715,7 @@ function actVoice(text,toks,times,t0){
     if(cmd?.v==='go'){ const g=ids.map(id=>openStops(pt).find(x=>x.a===id)).filter(Boolean); lossGo(g.map(x=>x.id),T); vShow(text,ids.map(id=>({s:ath(id).name+' 発進',ng:!g.some(x=>x.a===id)}))); return; }
     // 名前だけ：名前待ちのロスへ古い順に割当
     const un=D.stops.filter(x=>x.p===pt&&!x.a); let k=0;
-    for(const id of ids){ const x=un[k++]; if(x){ addEv('edit',{tg:x.id,a:id,src:'voice'}); parts.push({s:ath(id).name+' ← '+fLoss((x.end??now())-x.t)}); } else parts.push({s:ath(id).name+'：名前待ちなし',ng:1}); }
+    for(const id of ids){ const x=un[k++]; if(x){ addEv('edit',{tg:x.id,a:id,src:'voice'}); parts.push({s:ath(id).name+' ← '+fLoss((x.end??now())-x.t)}); } else parts.push({s:ath(id).name+'：名前未入力の記録なし',ng:1}); }
     vShow(text,parts.length?parts:[{s:'選手名なし',ng:1}]); return;
   }
   // メイン：未割当があれば順番に割当、なければ音声の時刻で通過記録
