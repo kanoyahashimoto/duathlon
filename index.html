@@ -42,6 +42,9 @@ input,select,textarea{font-size:16px;-webkit-user-select:text;user-select:text}
 #clockSub{font-size:13px;color:#c9ccd2;display:flex;gap:10px;flex-wrap:wrap}
 #mic{height:44px;min-width:44px;padding:0 12px;border-radius:22px;background:#24262b;color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;gap:6px}
 #mic svg{width:20px;height:20px}
+#hbtns{display:flex;flex-direction:column;gap:6px;align-items:stretch}#hbtns #mic{justify-content:center;height:36px}
+#endBtn{position:relative;overflow:hidden;height:34px;padding:0 10px;border-radius:17px;border:2px solid var(--stop);color:#ff8d9b;font-weight:800;font-size:12px;white-space:nowrap;touch-action:none}#endBtn span{position:relative}#endBtn i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--stop)}
+#endBar{display:none;align-items:center;gap:8px;padding:8px 12px;background:var(--stop);color:#fff;font-size:14px;font-weight:800;line-height:1.35}#endBar.on{display:flex}#endBar span{flex:1}#endBar small{display:block;font-weight:500;font-size:12px}#endBar button{height:44px;padding:0 18px;border-radius:12px;background:#fff;color:#111;font-weight:800;font-size:16px}
 #mic.on{background:var(--go)}#mic.err{background:var(--stop)}#mic.na{opacity:.45}
 #mic.on svg{animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.35}}
@@ -62,7 +65,7 @@ input,select,textarea{font-size:16px;-webkit-user-select:text;user-select:text}
       <div id="clock">0:00:00<small>.0</small></div>
       <div id="clockSub"><span id="clockState">スタート前</span><span id="clockInfo"></span></div>
     </div>
-    <button id="mic" aria-label="音声入力"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1a7 7 0 0 0 6-6.9z"/></svg><span id="micTxt">音声</span></button>
+    <div id="hbtns"><button id="mic" aria-label="音声入力"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1a7 7 0 0 0 6-6.9z"/></svg><span id="micTxt">音声</span></button><button id="endBtn" style="display:none"><i></i><span>タイマー停止</span></button></div>
   </div>
   <div id="vbar"><div id="vPartial" class="p"></div><div id="vLast"></div></div>
 </header>
@@ -105,6 +108,7 @@ main{padding:10px 10px calc(84px + env(safe-area-inset-bottom))}
 #mainPad{height:calc(min(19vh,140px) + 24px)}
 </style>
 <style>#demoBar{display:none;align-items:center;gap:8px;padding:8px 12px;background:var(--warn);color:#111;font-size:14px;font-weight:800}#demoBar.on{display:flex}#demoBar span{flex:1}#demoBar button{height:40px;padding:0 12px;border-radius:10px;background:#111;color:#fff;font-weight:800;font-size:14px}</style>
+<div id="endBar"><span>全体のタイマーを止めています<small>通過の記録は続けられます。まちがえて止めたときは「再開」</small></span><button id="endGo">再開</button></div>
 <div id="demoBar"><span>前回大会の再現データを表示中</span><button id="goLive">本番のレースを作る</button></div>
 <main>
 <section class="view on" id="v-main">
@@ -182,13 +186,14 @@ tr.dnf td{color:var(--mute)}
 .btn.pri{background:var(--acc);color:#fff}.btn.red{background:var(--stop);color:#fff}
 #resTitle{font-size:28px;line-height:1.1;font-weight:800;margin:4px 0 10px}
 #resBox{background:var(--bg);padding:4px}
+#resBrk:not(:empty){font-size:14px;font-weight:800;margin:-2px 0 10px;line-height:1.5}
 .lapT .n{position:sticky;left:0;z-index:1;background:var(--bg);border-right:2px solid var(--line)}
 .lapT .c-run1{background:rgba(31,95,255,.13)}.lapT .c-t1,.lapT .c-t2{background:rgba(120,128,140,.26)}.lapT .c-bike{background:rgba(255,120,0,.15)}.lapT .c-run2{background:rgba(122,44,255,.14)}.lapT .c-over{background:rgba(224,16,43,.2)}
 </style>
 <section class="view" id="v-res">
   <div class="tabs" id="resTabs"></div>
   <div id="resWarn"></div>
-  <div id="resBox"><div id="resTitle"></div><div class="scroll" id="resTable"></div></div>
+  <div id="resBox"><div id="resTitle"></div><div id="resBrk"></div><div class="scroll" id="resTable"></div></div>
   <div class="acts">
     <button class="btn" id="exCopy">表をコピー</button>
     <button class="btn" id="exCsv">CSV</button>
@@ -376,14 +381,23 @@ function cps(){ const L=R.cfg.laps, a=[]; for(let i=1;i<=L.run1;i++)a.push({seg:
 const SEGN={run1:'Run1',t1:'T1',bike:'Bike',t2:'T2',run2:'Run2',fin:'FIN'};
 
 let D=null;
+// ================= 中断（全体タイマーの停止〜再開）=================
+// PAUSES：タイムから引く中断 [{s:停止,e:再開}]。eff＝中断を除いた時刻、rel＝スタートからの経過、absT＝経過時間→実時刻
+let PAUSES=[];
+const eff=t=>{ let x=t; for(const p of PAUSES)if(t>p.s)x-=Math.min(t,p.e)-p.s; return x; };
+const rel=t=>eff(t)-D.start;
+const absT=v=>{ let t=D.start+v; for(const p of PAUSES)if(t>p.s)t+=p.e-p.s; return t; };
+const lossDur=x=>{ const e=x.end??now(); return x.src==='manual'?e-x.t:eff(e)-eff(x.t); };
 function allEv(){ const m=new Map(); for(const e of R.mine) if(e.e===R.cfg.epoch) m.set(e.id,e); for(const [k,list] of Object.entries(R.others)) if(k!==dev.id) for(const e of list) if(e.e===R.cfg.epoch&&!m.has(e.id)) m.set(e.id,e); return [...m.values()]; }
 function derive(){
   const ev=allEv(), by=new Map(ev.map(e=>[e.id,{...e}]));
   const vs=new Map(); ev.filter(e=>e.k==='void').sort((a,b)=>a.at-b.at).forEach(v=>vs.set(v.tg,v.on!==false));
-  for(const m of ev.filter(e=>e.k==='edit'&&!vs.get(e.id)).sort((a,b)=>a.at-b.at)){ const t=by.get(m.tg); if(!t)continue; if(m.t!=null)t.t=m.t; if(m.a!==undefined)t.a=m.a; t.edited=true; }
+  for(const m of ev.filter(e=>e.k==='edit'&&!vs.get(e.id)).sort((a,b)=>a.at-b.at)){ const t=by.get(m.tg); if(!t)continue; if(m.t!=null)t.t=m.t; if(m.a!==undefined)t.a=m.a; if(m.ded!==undefined)t.ded=m.ded; t.edited=true; }
   const prim=[...by.values()].filter(e=>e.k!=='void'&&e.k!=='edit'&&!vs.get(e.id));
   const st=prim.filter(e=>e.k==='start').sort((a,b)=>b.at-a.at)[0];
   const start=st?st.t:null;
+  let op=null; const stopsAll=[]; for(const e of prim.filter(e=>e.k==='end').sort((a,b)=>a.at-b.at)){ if(e.on){ if(!op)op=e; } else if(op){ stopsAll.push({s:op.t,e:Math.max(op.t,e.t),id:e.id,ded:!!e.ded}); op=null; } }
+  PAUSES=start!=null?stopsAll.filter(p=>p.ded&&p.s>=start&&p.e>p.s).sort((a,b)=>a.s-b.s):[];
   const passes=prim.filter(e=>e.k==='pass').sort((a,b)=>a.t-b.t||a.at-b.at);
   const P={}; for(const a of R.cfg.ath)P[a.id]=[];
   const queue=[]; for(const p of passes){ if(p.a&&P[p.a])P[p.a].push(p); else queue.push(p); }
@@ -392,9 +406,10 @@ function derive(){
   const goBy={}; for(const g of prim) if(g.k==='go'&&g.of&&(!goBy[g.of]||g.t<goBy[g.of].t))goBy[g.of]=g;
   const stops=prim.filter(e=>e.k==='stop').sort((x,y)=>x.t-y.t||x.at-y.at).map(x=>{ const gg=goBy[x.id]||(x.lk?goBy[x.lk]:null); return {...x,end:gg?gg.t:null,eg:gg?.g||null}; });
   const loss={}, lw=[];
-  for(const a of R.cfg.ath){ loss[a.id]={}; for(const pt of ['near','far']){ let sum=0,n=0,open=null; for(const x of stops)if(x.a===a.id&&x.p===pt){ if(x.end==null){ if(open==null)open=x.t; } else { sum+=Math.max(0,x.end-x.t); n++; } } loss[a.id][pt]={sum,open,n}; } }
+  for(const a of R.cfg.ath){ loss[a.id]={}; for(const pt of ['near','far']){ let sum=0,n=0,open=null; for(const x of stops)if(x.a===a.id&&x.p===pt){ if(x.end==null){ if(open==null)open=x.t; } else { sum+=Math.max(0,lossDur(x)); n++; } } loss[a.id][pt]={sum,open,n}; } }
   D={by,vs,prim,start,passes,P,queue,myq:queue.filter(q=>q.d===dev.id),dnf,loss,lw,stops,C:cps()};
   D.res=results();
+  D.endT=start!=null&&op?op.t:null; D.brk=stopsAll; // endT：全体タイマーを止めた時刻（止めていなければnull）
 }
 const PT={near:'手前',far:'奥'};
 const ath=id=>R.cfg.ath.find(a=>a.id===id);
@@ -408,7 +423,7 @@ function results(){
   const L=R.cfg.laps, S=D.start, C=D.C;
   const i1=L.run1, i2=i1+1, i3=i2+L.bike, i4=i3+1, i5=i4+L.run2;
   const rows=R.cfg.ath.map(a=>{
-    const p=(D.P[a.id]||[]).map(e=>e.t); const T=k=>k===0?S:p[k-1]; const has=k=>S!=null&&k<=p.length;
+    const p=(D.P[a.id]||[]).map(e=>eff(e.t)); const T=k=>k===0?S:p[k-1]; const has=k=>S!=null&&k<=p.length;
     const r={a,n:p.length,dnf:D.dnf.has(a.id)};
     r.run1=has(i1)?T(i1)-S:null; r.t1=has(i2)?T(i2)-T(i1):null; r.raw=has(i3)?T(i3)-T(i2):null;
     r.near=lossTot(a.id,'near'); r.far=lossTot(a.id,'far'); r.bike=r.raw!=null?r.raw-r.near-r.far:null;
@@ -486,6 +501,15 @@ bindPress($('#gMain'),(id,t)=>recordPass(id,t,'tap'),id=>athSheet(id));
   lap.addEventListener('contextmenu',e=>e.preventDefault());
 })();
 $('#gMain').addEventListener('click',e=>{ if(e.target.closest('#goRoster')){ show('set'); setTimeout(()=>$('#rosText').focus(),50); } });
+(()=>{ const b=$('#endBtn'), bar=b.querySelector('i'); let h=0, done=false; // まちがい防止：長押しで停止
+  const c=()=>{ clearTimeout(h); h=0; bar.style.transition='none'; bar.style.width='0'; };
+  b.addEventListener('pointerdown',e=>{ e.preventDefault(); done=false; bar.style.transition='width 1s linear'; bar.style.width='100%'; h=setTimeout(()=>{ done=true; c(); if(D.start!=null&&D.endT==null){ addEv('end',{t:now(),on:true}); buzz('stop'); toast('全体のタイマーを止めました'); } },1000); });
+  b.addEventListener('pointerup',()=>{ if(h&&!done)toast('長押しすると、全体のタイマーが止まります'); c(); }); b.addEventListener('pointerleave',c); b.addEventListener('pointercancel',c); b.addEventListener('contextmenu',e=>e.preventDefault());
+  $('#endGo').onclick=()=>{ if(D.endT==null)return; const t=now(), len=t-D.endT; // 再開の時刻は「再開」を押した瞬間
+    sheet('<h2>タイマーを再開</h2><p>止めていた時間：<b>'+fLoss(len)+'</b></p><button class="btn pri" id="rgDed" style="width:100%;height:auto;min-height:72px;padding:10px 14px;margin-bottom:10px;font-size:18px;line-height:1.4">レースを中断していた<br><span style="font-size:14px;font-weight:500">止めていた時間を、タイムから引く</span></button><button class="btn" id="rgMis" style="width:100%;height:auto;min-height:72px;padding:10px 14px;font-size:18px;line-height:1.4">まちがえて止めた<br><span style="font-size:14px;font-weight:500">タイムから引かずに、元の時計に戻す</span></button><p class="small">あとから「履歴」の「タイマー再開」で変えられます。</p>',s=>{
+      const go=ded=>{ closeSheet(); if(D.endT==null)return; addEv('end',{t,on:false,ded}); buzz('ok'); toast(ded?'再開しました（中断 '+fLoss(len)+' を引きます）':'タイマーを再開しました'); };
+      s.querySelector('#rgDed').onclick=()=>go(true); s.querySelector('#rgMis').onclick=()=>go(false); }); };
+})();
 $('#undo').onclick=undo; $('#lossUndo').onclick=undo;
 $('#queue').addEventListener('click',e=>{ if(e.target.closest('.q')){ LF='pass'; show('log'); } });
 
@@ -494,7 +518,7 @@ function renderMain(){
   if(D.start==null){ if(!lap.classList.contains('start')){lap.classList.add('start'); lap.innerHTML='<i></i>START<small>長押しでスタート</small>'} }
   else if(lap.classList.contains('start')){ lap.classList.remove('start'); lap.innerHTML='LAP<small>名前はあとから「履歴」で入力</small>'; }
   $('#myBtn').textContent=myAll()?'担当：全員 ▾':'担当：'+myAth().length+'人 ▾'; $('#qn').textContent=D.myq.length;
-  $('#queue').innerHTML=D.myq.length?D.myq.map(q=>'<button class="q" data-id="'+esc(q.id)+'">'+fT(q.t-D.start)+'</button>').join(''):'<span class="qempty">選手が通ったら名前を押す。集団で間に合わないときはLAPを人数分押す（名前はあとから「履歴」で入力）。</span>';
+  $('#queue').innerHTML=D.myq.length?D.myq.map(q=>'<button class="q" data-id="'+esc(q.id)+'">'+fT(rel(q.t))+'</button>').join(''):'<span class="qempty">選手が通ったら名前を押す。集団で間に合わないときはLAPを人数分押す（名前はあとから「履歴」で入力）。</span>';
   for(const r of D.res){ const el=$('#gMain .tile[data-id="'+r.a.id+'"]'); if(!el)continue; const s=r.now;
     el.dataset.seg=s.seg==='t1'||s.seg==='t2'?'tr':(s.seg==='dnf'?'tr':s.seg); el.classList.toggle('dnf',r.dnf);
     el.querySelector('.st').textContent=s.seg==='dnf'?'DNF':s.seg==='pre'?'待機':s.seg==='fin'?'FIN '+fS(r.total):s.lap?SEGN[s.seg]+' '+s.lap+'/'+s.of:SEGN[s.seg];
@@ -530,10 +554,10 @@ $('#allGo').addEventListener('pointerup',()=>{ if(D.stops.some(x=>x.p===dev.poin
 $('#lq').addEventListener('click',e=>{ const b=e.target.closest('.lc'); if(b)lossSheet(b.dataset.id); });
 $('#pointSeg').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){dev.point=b.dataset.p; persist(); renderLoss(); Sync.presence()}});
 const whoOf=x=>{ const b=x.lk?D.stops.find(s=>s.id===x.lk)||x:x; return [b.a,...D.stops.filter(s=>s.lk===b.id).map(s=>s.a)].filter(Boolean); };
-function lossSheet(id,mode){ let x=D.stops.find(s=>s.id===id); if(!x)return; if(x.lk)x=D.stops.find(s=>s.id===x.lk)||x; const base=x; const dur=(x.end??now())-x.t;
+function lossSheet(id,mode){ let x=D.stops.find(s=>s.id===id); if(!x)return; if(x.lk)x=D.stops.find(s=>s.id===x.lk)||x; const base=x; const dur=lossDur(x);
   const copies=D.stops.filter(s=>s.lk===base.id); const sel=new Set(whoOf(base));
   const unN=D.stops.filter(y=>!y.lk&&!y.a).length;
-  sheet((mode==='rec'?'<p class="small" style="margin:0 0 4px"><b>ロス照合</b>　名前未入力 残り '+unN+' 件</p>':'')+'<h2>ロス '+fLoss(dur)+(x.end==null?'（停止中）':'')+'</h2><p class="small">'+PT[x.p]+'　停止 '+(D.start!=null?fT(x.t-D.start)+'（'+fWall(x.t)+'）':'')+(x.end!=null?'　→　発進 '+(D.start!=null?fT(x.end-D.start)+'（'+fWall(x.end)+'）':'')+(x.eg?'　一斉発進':''):'')+'<br><b>このロスの選手をタップで選ぶ（複数OK）</b>。一緒に止まった全員に同じロスが入ります。</p>'+pickGrid()+'<div class="acts"><button class="btn pri" id="lsOk" style="flex:1;height:56px;font-size:18px">決定</button>'+(mode==='rec'?'<button class="btn" id="lsSkip" style="height:56px">スキップ</button>':'')+'</div><div class="acts">'+(x.end==null?'<button class="btn" id="lsGo">この組だけ発進</button>':'')+'<button class="btn red" id="lsDel">このロスを削除</button></div>',s=>{
+  sheet((mode==='rec'?'<p class="small" style="margin:0 0 4px"><b>ロス照合</b>　名前未入力 残り '+unN+' 件</p>':'')+'<h2>ロス '+fLoss(dur)+(x.end==null?'（停止中）':'')+'</h2><p class="small">'+PT[x.p]+'　停止 '+(D.start!=null?fT(rel(x.t))+'（'+fWall(x.t)+'）':'')+(x.end!=null?'　→　発進 '+(D.start!=null?fT(rel(x.end))+'（'+fWall(x.end)+'）':'')+(x.eg?'　一斉発進':''):'')+'<br><b>このロスの選手をタップで選ぶ（複数OK）</b>。一緒に止まった全員に同じロスが入ります。</p>'+pickGrid()+'<div class="acts"><button class="btn pri" id="lsOk" style="flex:1;height:56px;font-size:18px">決定</button>'+(mode==='rec'?'<button class="btn" id="lsSkip" style="height:56px">スキップ</button>':'')+'</div><div class="acts">'+(x.end==null?'<button class="btn" id="lsGo">この組だけ発進</button>':'')+'<button class="btn red" id="lsDel">このロスを削除</button></div>',s=>{
     const paint=()=>{ for(const r of D.res){ const el=s.querySelector('#pick [data-id="'+r.a.id+'"]'); if(el){ el.classList.toggle('dim',r.now.seg!=='bike'&&!sel.has(r.a.id)); el.classList.toggle('stopped',sel.has(r.a.id)); } } s.querySelector('#lsOk').textContent=sel.size?'決定（'+sel.size+'人）':'決定（未割当のまま）'; };
     paint();
     s.querySelector('#pick').onclick=e=>{const b=e.target.closest('[data-id]'); if(!b)return; const a=b.dataset.id; sel.has(a)?sel.delete(a):sel.add(a); buzz('ok'); paint(); };
@@ -551,7 +575,7 @@ function recNext(cur){ const un=D.stops.filter(y=>!y.lk&&!y.a).sort((a,b)=>a.t-b
 function reconcileSheet(){ const base=D.stops.filter(x=>!x.lk).sort((a,b)=>a.t-b.t); const un=base.filter(x=>!x.a);
   const grp={}; let gi=0; for(const x of base) if(x.eg){ const k=x.p+'|'+x.end; if(!(k in grp))grp[k]='組'+String.fromCharCode(65+(gi++%26)); }
   const rows=(REC_ALL?base:un).map(x=>{ const g=x.eg?grp[x.p+'|'+x.end]:''; const who=whoOf(x).map(a=>ath(a)?.name||'?').join('・');
-    return '<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(x.t-D.start):'')+'<small>'+PT[x.p]+'・'+fWall(x.t)+' 停止'+(g?'・'+g+'（一斉発進）':'')+'</small></span><span class="d">'+(x.end!=null?fLoss(x.end-x.t):'停止中')+'</span><span class="n">'+(who?esc(who)+' ▾':'誰？選ぶ ▾')+'</span></button>'; }).join('');
+    return '<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(rel(x.t)):'')+'<small>'+PT[x.p]+'・'+fWall(x.t)+' 停止'+(g?'・'+g+'（一斉発進）':'')+'</small></span><span class="d">'+(x.end!=null?fLoss(lossDur(x)):'停止中')+'</span><span class="n">'+(who?esc(who)+' ▾':'誰？選ぶ ▾')+'</span></button>'; }).join('');
   sheet('<h2>ロス照合</h2><p class="small">手前・奥のロスを止まった順に並べています。同じ「組」は一斉発進で一緒に終わったロスです。<br>名前未入力 <b>'+un.length+'</b> 件／全 '+base.length+' 件</p><div class="acts" style="margin:0 0 10px">'+(un.length?'<button class="btn pri" id="recGo" style="flex:1;height:56px;font-size:18px">名前未入力の分を順番に入力</button>':'')+'<button class="btn" id="recAll">'+(REC_ALL?'名前未入力だけ表示':'すべて表示')+'</button></div><div id="recList" style="display:flex;flex-direction:column;gap:6px">'+(rows||'<p class="small">'+(base.length?'名前未入力のロスはありません。「すべて表示」で入力済みも確認・修正できます。':'ロスの記録はまだありません。')+'</p>')+'</div>',s=>{
     const go=s.querySelector('#recGo'); if(go)go.onclick=()=>{ closeSheet(); lossSheet(un[0].id,'rec'); };
     s.querySelector('#recAll').onclick=()=>{ REC_ALL=!REC_ALL; reconcileSheet(); };
@@ -569,7 +593,7 @@ function renderLoss(){
   $('#lqn').textContent=unAll.length;
   const key=JSON.stringify([pt,D.start,done.map(x=>[x.id,whoOf(x).join(),x.end])]);
   if(renderLoss.k!==key){ renderLoss.k=key; const show=[...done].reverse();
-    $('#lq').innerHTML=show.length?show.map(x=>'<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(x.t-D.start):'')+'<small>'+fWall(x.t)+' 停止'+(x.eg?'・一斉発進':'')+'</small></span><span class="d">'+fLoss(x.end-x.t)+'</span><span class="n">'+(x.a?esc(whoOf(x).map(a=>ath(a)?.name||'?').join('・'))+' ▾':'誰？選ぶ ▾')+'</span></button>').join(''):'<span class="qempty">終わったロスが、止まった時刻つきでここに並びます。黄色は名前未入力。</span>';
+    $('#lq').innerHTML=show.length?show.map(x=>'<button class="lc'+(x.a?'':' un')+'" data-id="'+esc(x.id)+'"><span class="w">'+(D.start!=null?fT(rel(x.t)):'')+'<small>'+fWall(x.t)+' 停止'+(x.eg?'・一斉発進':'')+'</small></span><span class="d">'+fLoss(lossDur(x))+'</span><span class="n">'+(x.a?esc(whoOf(x).map(a=>ath(a)?.name||'?').join('・'))+' ▾':'誰？選ぶ ▾')+'</span></button>').join(''):'<span class="qempty">終わったロスが、止まった時刻つきでここに並びます。黄色は名前未入力。</span>';
     $('#lossTbl').innerHTML='<table><thead><tr><th class="n">選手</th><th>手前</th><th>奥</th><th>合計</th></tr></thead><tbody>'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>{const L=D.loss[a.id]; return '<tr><td class="n">'+esc(a.name)+'</td><td>'+fLoss(L.near.sum)+(L.near.n?' ('+L.near.n+')':'')+'</td><td>'+fLoss(L.far.sum)+(L.far.n?' ('+L.far.n+')':'')+'</td><td>'+fLoss(L.near.sum+L.far.sum)+'</td></tr>'}).join('')+'</tbody></table>'; }
 }
 
@@ -594,9 +618,11 @@ function tables(){ // 表の定義（画面・CSV・Excel共通）
   const SG={run1:'R1',bike:'B',run2:'R2'}, over=Math.max(0,...rows.map(r=>r.laps.length-D.C.length)), lapC=[...D.C,...Array.from({length:over},()=>({seg:'over'}))];
   const laps={title:'周回別ラップ',cols:['',...lapC.map(c=>c.seg)],head:['選手名',...lapC.map(c=>c.lap?c.lap+'('+SG[c.seg]+')':SEGN[c.seg]||'超過')],rows:[...rows].sort((a,b)=>a.a.bib-b.a.bib).map(r=>[r.a.name+(r.dnf?'（DNF）':''),...lapC.map((c,j)=>fT(r.laps[j]?.split))])};
   const nowT={title:'現在の状況',head:['番号','選手名','状況','残り周回','最終通過','前ラップ','ロス計'],rows:[...rows].sort((a,b)=>a.a.bib-b.a.bib).map(r=>{const s=r.now; const rem=s.lap?(s.of-s.lap+1)+'周':''; return [r.a.bib,r.a.name,s.seg==='dnf'?'DNF':s.seg==='pre'?'スタート前':s.seg==='fin'?'ゴール':s.lap?SEGN[s.seg]+' '+s.lap+'周目':SEGN[s.seg]+' 中',rem,r.last!=null?fT(r.last-D.start):'',fT(r.lastSplit),fLoss(r.near+r.far)]})};
-  const lossT={title:'ロス明細',head:['地点','停止','発進','ロス','選手名','停止時刻','発進方法'],rows:[...D.stops].sort((a,b)=>a.p.localeCompare(b.p)||a.t-b.t).map(x=>[PT[x.p],D.start!=null?fT(x.t-D.start):'',x.end!=null&&D.start!=null?fT(x.end-D.start):'停止中',x.end!=null?fLoss(x.end-x.t):'',x.a?ath(x.a)?.name||'?':'（未割当）',fWall(x.t),x.end==null?'':x.eg?'一斉':'個別'])};
-  return {all,run1:seg('run1','Run1'),bike,run2:seg('run2','Run2'),laps,loss:lossT,now:nowT};
+  const lossT={title:'ロス明細',head:['地点','停止','発進','ロス','選手名','停止時刻','発進方法'],rows:[...D.stops].sort((a,b)=>a.p.localeCompare(b.p)||a.t-b.t).map(x=>[PT[x.p],D.start!=null?fT(rel(x.t)):'',x.end!=null&&D.start!=null?fT(rel(x.end)):'停止中',x.end!=null?fLoss(lossDur(x)):'',x.a?ath(x.a)?.name||'?':'（未割当）',fWall(x.t),x.end==null?'':x.eg?'一斉':'個別'])};
+  const brk={title:'中断時間',head:['回','止めた時点','停止時刻','再開時刻','中断時間'],rows:PAUSES.map((p,i)=>[i+1,fT(rel(p.s)),fWall(p.s),fWall(p.e),fLoss(p.e-p.s)])};
+  return {brk,all,run1:seg('run1','Run1'),bike,run2:seg('run2','Run2'),laps,loss:lossT,now:nowT};
 }
+const brkSum=()=>PAUSES.reduce((a,p)=>a+p.e-p.s,0);
 function warnings(){ const w=[];
   if(D.start==null)w.push('スタートが記録されていません（下のボタンで前回大会の表を表示できます）');
   if(D.queue.length)w.push('名前未入力の通過が '+D.queue.length+' 件あります（「履歴」で入力）');
@@ -610,6 +636,7 @@ function renderRes(){
   const recU=D.stops.filter(y=>!y.lk&&!y.a).length;
   $('#resWarn').innerHTML=(recU?'<div class="acts" style="margin:0 0 10px"><button class="btn pri" id="recRes">ロスを照合する（名前未入力 '+recU+' 件）</button></div>':'')+(D.start==null?'<div class="acts" style="margin:0 0 10px"><button class="btn pri" id="showDemo">前回大会のデータで表を表示</button></div>':'')+(w.length?'<div class="warn"><b>確認が必要</b><ul>'+w.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>':(fin===D.res.length&&D.res.length?'<div class="warn ok"><b>全員ゴールまたはDNF。結果表は完成です。</b></div>':''));
   const T=tables()[RT]; $('#resTitle').textContent=R.cfg.name+'　'+T.title;
+  $('#resBrk').textContent=PAUSES.length?'中断時間 '+fLoss(brkSum())+(PAUSES.length>1?'（'+PAUSES.length+'回）':'')+'　※タイムから除いています':'';
   const nameCol=T.head.indexOf('選手名');
   const cc=i=>T.cols?.[i]?' c-'+T.cols[i]:'';
   $('#resTable').innerHTML='<table'+(RT==='laps'?' class="lapT"':'')+'><thead><tr>'+T.head.map((h,i)=>'<th class="'+(i===nameCol?'n':'')+cc(i)+'">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+T.rows.map(r=>'<tr'+(String(r[0])==='DNF'?' class="dnf"':'')+'>'+r.map((c,i)=>'<td class="'+(i===nameCol?'n':'')+(i===0&&!['laps','now','loss'].includes(RT)?' rk':'')+(RT==='all'&&i===2||RT==='bike'&&i===5?' tot':'')+cc(i)+'">'+esc(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
@@ -625,19 +652,19 @@ async function saveFile(name,data){
 const stamp=()=>{const d=new Date();return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())};
 $('#exCopy').onclick=()=>{ const T=tables()[RT]; const tsv=[T.head,...T.rows].map(r=>r.join('\t')).join('\n'); navigator.clipboard.writeText(tsv).then(()=>toast('コピーしました。Excel・スプレッドシートに貼り付けできます'),()=>toast('コピーできませんでした')); };
 $('#exCsv').onclick=()=>{ const T=tables()[RT]; const csv='﻿'+[T.head,...T.rows].map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\r\n'); saveFile(R.cfg.name+'_'+T.title+'_'+stamp()+'.csv',csv); };
-$('#exXlsx').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX); const tb=tables(), wb=XLSX.utils.book_new(); for(const k of ['all','run1','bike','run2','laps','loss']){ const T=tb[k]; const ws=XLSX.utils.aoa_to_sheet([T.head,...T.rows]); ws['!cols']=T.head.map((h,i)=>({wch:i===1||h==='選手名'?12:9})); XLSX.utils.book_append_sheet(wb,ws,T.title.slice(0,30)); } const buf=XLSX.write(wb,{type:'array',bookType:'xlsx'}); await saveFile(R.cfg.name+'_結果_'+stamp()+'.xlsx',new Blob([buf])); }catch(e){toast(e.message)} };
+$('#exXlsx').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX); const tb=tables(), wb=XLSX.utils.book_new(); for(const k of ['all','run1','bike','run2','laps','loss',...(PAUSES.length?['brk']:[])]){ const T=tb[k]; const ws=XLSX.utils.aoa_to_sheet([T.head,...T.rows]); ws['!cols']=T.head.map((h,i)=>({wch:i===1||h==='選手名'?12:9})); XLSX.utils.book_append_sheet(wb,ws,T.title.slice(0,30)); } const buf=XLSX.write(wb,{type:'array',bookType:'xlsx'}); await saveFile(R.cfg.name+'_結果_'+stamp()+'.xlsx',new Blob([buf])); }catch(e){toast(e.message)} };
 $('#exPng').onclick=async()=>{ try{ await loadLib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>window.html2canvas); const w=Math.max($('#resBox').offsetWidth,$('#resTable').scrollWidth+8); const c=await html2canvas($('#resBox'),{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:2,windowWidth:Math.max(innerWidth,w+40),onclone:d=>{d.querySelector('#resBox').style.width=w+'px'}}); c.toBlob(b=>saveFile(R.cfg.name+'_'+tables()[RT].title+'_'+stamp()+'.png',b),'image/png'); }catch(e){toast(e.message)} };
 
 // ================= 画面：履歴 =================
 let LF='all'; const un=e=>e.k==='pass'&&!ath(e.a);
 $('#logTabs').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){LF=b.dataset.f; renderLog()}});
-function desc(e){ const sa=e.k==='go'&&e.of?D.stops.find(x=>x.id===e.of)?.a:e.a; const n=sa?(ath(sa)?.name||'?'):'名前未入力'; return e.k==='pass'?'通過 '+n:e.k==='stop'?'停止 '+n+'（'+PT[e.p]+'）':e.k==='go'?'発進 '+n+'（'+PT[e.p]+'）':e.k==='start'?'スタート':e.k==='dnf'?(e.on?'DNF ':'DNF解除 ')+n:e.k==='edit'?'修正':e.k==='void'?'取消':e.k; }
+function desc(e){ const sa=e.k==='go'&&e.of?D.stops.find(x=>x.id===e.of)?.a:e.a; const n=sa?(ath(sa)?.name||'?'):'名前未入力'; return e.k==='pass'?'通過 '+n:e.k==='stop'?'停止 '+n+'（'+PT[e.p]+'）':e.k==='go'?'発進 '+n+'（'+PT[e.p]+'）':e.k==='start'?'スタート':e.k==='end'?(e.on?'タイマー停止':'タイマー再開'+(p=>p?'（'+(p.ded?'中断 '+fLoss(p.e-p.s)+' を引く':'引かない')+'）':'')(D.brk.find(x=>x.id===e.id))):e.k==='dnf'?(e.on?'DNF ':'DNF解除 ')+n:e.k==='edit'?'修正':e.k==='void'?'取消':e.k; }
 function renderLog(){
   $$('#logTabs button').forEach(x=>x.classList.toggle('on',x.dataset.f===LF));
   $('#addPass').textContent=LF==='loss'?'＋ ロスの計測漏れを追加':'＋ 計測漏れを追加';
   $('#nameAll').style.display=LF!=='loss'&&D.queue.length?'':'none'; $('#nameAll').textContent='名前を順番に入力（'+D.queue.length+'件）';
   const ev=[...D.by.values()].filter(e=>e.k!=='void'&&e.k!=='edit').filter(e=>LF==='all'||(LF==='pass'&&(e.k==='pass'||e.k==='start'))||(LF==='loss'&&(e.k==='stop'||e.k==='go'))||(LF==='mine'&&e.d===dev.id)).sort((a,b)=>(b.t??b.at)-(a.t??a.at)).slice(0,400);
-  $('#logList').innerHTML=ev.map(e=>{ const v=D.vs.get(e.id); const tm=e.t!=null&&D.start!=null?fT(e.t-D.start):'—'; const src={lap:'LAP',tap:'タップ',voice:'音声',manual:'手入力',demo:'デモ'}[e.src]||''; return '<li class="'+(v?'v':'')+'"><span class="tm">'+tm+'</span><span class="what">'+esc(desc(e))+' <small>'+esc(src)+(e.edited?' 修正済':'')+(e.d===dev.id?'':' 他端末')+'</small></span><button'+(un(e)&&!v?' class="un"':'')+' data-id="'+esc(e.id)+'">'+(v?'復元':un(e)?'名前を入れる':'修正')+'</button></li>'; }).join('')||'<li><span></span><span class="what">記録はまだありません</span></li>';
+  $('#logList').innerHTML=ev.map(e=>{ const v=D.vs.get(e.id); const tm=e.t!=null&&D.start!=null?fT(rel(e.t)):'—'; const src={lap:'LAP',tap:'タップ',voice:'音声',manual:'手入力',demo:'デモ'}[e.src]||''; return '<li class="'+(v?'v':'')+'"><span class="tm">'+tm+'</span><span class="what">'+esc(desc(e))+' <small>'+esc(src)+(e.edited?' 修正済':'')+(e.d===dev.id?'':' 他端末')+'</small></span><button'+(un(e)&&!v?' class="un"':'')+' data-id="'+esc(e.id)+'">'+(v?'復元':un(e)?'名前を入れる':'修正')+'</button></li>'; }).join('')||'<li><span></span><span class="what">記録はまだありません</span></li>';
 }
 $('#logList').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b)return; const id=b.dataset.id; if(D.vs.get(id)){setVoid(id,false);toast('復元しました');} else if(un(D.by.get(id)))nameSheet(id); else editSheet(id); });
 $('#nameAll').onclick=()=>{ if(D.queue.length)nameSheet(D.queue[0].id,true); };
@@ -651,7 +678,7 @@ const athOpts=sel=>'<option value="">（名前未入力）</option>'+[...R.cfg.a
 function pickGrid(){ return '<div class="grid" id="pick">'+[...R.cfg.ath].sort((a,b)=>a.bib-b.bib).map(a=>'<button class="tile" data-id="'+esc(a.id)+'"><span class="bib">'+esc(a.bib)+'</span><span class="nm">'+esc(a.name)+'</span></button>').join('')+'</div>'; }
 function nameSheet(qid,seq){ const q=D.by.get(qid); if(!q)return; const t0=Date.now(); // seq：古い順に続けて入力
   const next=()=>{ if(!seq){closeSheet();return} const nx=D.queue.find(x=>x.id!==qid&&(x.t>q.t||(x.t===q.t&&x.at>q.at))); if(nx)nameSheet(nx.id,true); else { closeSheet(); toast(D.queue.length?'最後まで進みました（残り '+D.queue.length+' 件）':'すべての名前が入りました'); } };
-  sheet('<h2>'+(D.start!=null?fT(q.t-D.start):'')+' の選手</h2><p class="small">'+(seq?'通過した順に表示します。残り <b>'+D.queue.length+'</b> 件。':'')+'この時刻に通過した選手を選んでください。</p>'+pickGrid()+'<div class="acts">'+(seq?'<button class="btn" id="qSkip">スキップ</button>':'')+'<button class="btn" id="qEdit">時刻を直す</button><button class="btn red" id="qDel">この通過を削除</button></div>',s=>{
+  sheet('<h2>'+(D.start!=null?fT(rel(q.t)):'')+' の選手</h2><p class="small">'+(seq?'通過した順に表示します。残り <b>'+D.queue.length+'</b> 件。':'')+'この時刻に通過した選手を選んでください。</p>'+pickGrid()+'<div class="acts">'+(seq?'<button class="btn" id="qSkip">スキップ</button>':'')+'<button class="btn" id="qEdit">時刻を直す</button><button class="btn red" id="qDel">この通過を削除</button></div>',s=>{
     s.querySelector('#pick').onclick=e=>{ const b=e.target.closest('[data-id]'); if(!b||Date.now()-t0<300)return; addEv('edit',{tg:qid,a:b.dataset.id}); buzz('ok'); next(); };
     const sk=s.querySelector('#qSkip'); if(sk)sk.onclick=next;
     s.querySelector('#qEdit').onclick=()=>editSheet(qid);
@@ -665,13 +692,19 @@ function addLossSheet(){ const sel=new Set(); let pt=dev.point;
       const at=now(), g=rnd(6), b0={p:pt,src:'manual',g,at,d:dev.id,e:R.cfg.epoch}; let base=null;
       for(const a of R.cfg.ath.map(a=>a.id).filter(a=>sel.has(a))){ const e={...b0,id:dev.id+'-'+rnd(6),k:'stop',t:at-v,a}; if(base)e.lk=base; else base=e.id; R.mine.push(e); }
       R.mine.push({...b0,id:dev.id+'-'+rnd(6),k:'go',t:at,of:base}); changed(); closeSheet(); toast(sel.size+'人にロス '+fLoss(v)+' を追加しました'); }; }); }
-function editSheet(id){ const e=D.by.get(id); if(!e)return; const hasA=['pass','stop','go'].includes(e.k);
-  sheet('<h2>'+esc(desc(e))+'</h2>'+(hasA?'<div class="f"><label>選手</label><select id="eA">'+athOpts(e.a)+'</select></div>':'')+(e.t!=null?'<div class="f"><label>'+(e.k==='start'?'時刻（基準からの秒ずらし）':'経過時間')+'</label><input id="eT" inputmode="decimal" value="'+(e.k==='start'?'0':fT(e.t-D.start))+'"></div><p class="small">'+(e.k==='start'?'スタートを遅らせる/早めるには、+1.5 や -2 のように秒で入力。':'例：18:00.9 / 1:02:03.4')+'</p>':'')+'<div class="acts"><button class="btn pri" id="eSave">保存</button><button class="btn red" id="eDel">この記録を取消</button></div>',s=>{
-    s.querySelector('#eSave').onclick=()=>{ const f={tg:id}; if(hasA){const v=s.querySelector('#eA').value||null; if(v!==e.a)f.a=v;} const ti=s.querySelector('#eT'); if(ti){ if(e.k==='start'){const d=parseFloat(ti.value); if(d)f.t=e.t+Math.round(d*1000);} else {const v=parseT(ti.value); if(v==null){toast('時間の形式が違います');return} if(Math.abs(v-(e.t-D.start))>=50)f.t=D.start+v;} } if(Object.keys(f).length>1)addEv('edit',f); closeSheet(); };
+function brkSheet(id){ const p=D.brk.find(x=>x.id===id); if(!p)return; let ded=p.ded;
+  sheet('<h2>止めていた時間</h2><p class="small">'+fWall(p.s)+' に停止、'+fWall(p.e)+' に再開</p><div class="f"><label>長さ</label><input id="bL" inputmode="decimal" value="'+fLoss(p.e-p.s)+'" style="width:8em"><span class="small">分:秒</span></div><div class="seg" id="bD" style="grid-template-columns:1fr 1fr"><button data-d="1" style="font-size:15px">タイムから引く</button><button data-d="0" style="font-size:15px">引かない</button></div><div class="acts"><button class="btn pri" id="bOk">保存</button><button class="btn red" id="bDel">この再開を取消</button></div>',s=>{
+    const paint=()=>s.querySelectorAll('#bD button').forEach(b=>b.classList.toggle('on',(b.dataset.d==='1')===ded)); paint();
+    s.querySelector('#bD').onclick=e=>{ const b=e.target.closest('button'); if(b){ded=b.dataset.d==='1';paint()} };
+    s.querySelector('#bOk').onclick=()=>{ const v=parseT(s.querySelector('#bL').value); if(v==null){toast('時間の形式が違います');return} const f={tg:id}; if(ded!==p.ded)f.ded=ded; if(Math.abs(v-(p.e-p.s))>=100)f.t=p.s+v; if(Object.keys(f).length>1)addEv('edit',f); closeSheet(); };
+    s.querySelector('#bDel').onclick=()=>{setVoid(id,true);closeSheet()}; }); }
+function editSheet(id){ const e=D.by.get(id); if(!e)return; if(e.k==='end'&&!e.on&&D.brk.some(x=>x.id===id)){brkSheet(id);return} const hasA=['pass','stop','go'].includes(e.k);
+  sheet('<h2>'+esc(desc(e))+'</h2>'+(hasA?'<div class="f"><label>選手</label><select id="eA">'+athOpts(e.a)+'</select></div>':'')+(e.t!=null?'<div class="f"><label>'+(e.k==='start'?'時刻（基準からの秒ずらし）':'経過時間')+'</label><input id="eT" inputmode="decimal" value="'+(e.k==='start'?'0':fT(rel(e.t)))+'"></div><p class="small">'+(e.k==='start'?'スタートを遅らせる/早めるには、+1.5 や -2 のように秒で入力。':'例：18:00.9 / 1:02:03.4')+'</p>':'')+'<div class="acts"><button class="btn pri" id="eSave">保存</button><button class="btn red" id="eDel">この記録を取消</button></div>',s=>{
+    s.querySelector('#eSave').onclick=()=>{ const f={tg:id}; if(hasA){const v=s.querySelector('#eA').value||null; if(v!==e.a)f.a=v;} const ti=s.querySelector('#eT'); if(ti){ if(e.k==='start'){const d=parseFloat(ti.value); if(d)f.t=e.t+Math.round(d*1000);} else {const v=parseT(ti.value); if(v==null){toast('時間の形式が違います');return} if(Math.abs(v-rel(e.t))>=50)f.t=absT(v);} } if(Object.keys(f).length>1)addEv('edit',f); closeSheet(); };
     s.querySelector('#eDel').onclick=()=>{setVoid(id,true);closeSheet()}; }); }
 function addPassSheet(aid){ if(D.start==null){toast('先にスタートを押してください');return}
   sheet('<h2>計測漏れを追加</h2><div class="f"><label>選手</label><select id="nA">'+athOpts(aid)+'</select></div><div class="f"><label>経過時間</label><input id="nT" inputmode="decimal" placeholder="例 18:00.9"></div><p class="small">時刻が分からない場合は、前後の周回から推定した値を入れてください（ロスタイムとの整合に注意）。</p><div class="acts"><button class="btn pri" id="nOk">追加</button></div>',s=>{
-    s.querySelector('#nOk').onclick=()=>{ const v=parseT(s.querySelector('#nT').value); if(v==null){toast('時間を入力してください');return} addEv('pass',{t:D.start+v,a:s.querySelector('#nA').value||null,src:'manual'}); closeSheet(); }; }); }
+    s.querySelector('#nOk').onclick=()=>{ const v=parseT(s.querySelector('#nT').value); if(v==null){toast('時間を入力してください');return} addEv('pass',{t:absT(v),a:s.querySelector('#nA').value||null,src:'manual'}); closeSheet(); }; }); }
 function athSheet(id){ const r=D.res.find(r=>r.a.id===id); if(!r)return;
   const L=D.loss[id];
   sheet('<h2>'+esc(r.a.bib+' '+r.a.name)+'</h2><p class="small">ロス：手前 '+fLoss(L.near.sum)+'（'+L.near.n+'回）／奥 '+fLoss(L.far.sum)+'（'+L.far.n+'回）</p><div class="scroll"><table><tbody>'+r.laps.map(l=>'<tr><td class="n">'+(SEGN[l.seg]||'超過')+(l.lap?' '+l.lap+'/'+l.of:'')+'</td><td>'+fT(l.split)+'</td><td>'+fT(l.cum)+'</td></tr>').join('')+'</tbody></table></div><div class="acts"><button class="btn pri" id="sNow">通過を今記録</button><button class="btn" id="sAdd">時刻を指定して追加</button><button class="btn '+(r.dnf?'':'red')+'" id="sDnf">'+(r.dnf?'DNFを解除':'DNFにする')+'</button></div>',s=>{
@@ -730,13 +763,13 @@ function actVoice(text,toks,times,t0){
     if(cmd?.v==='go'){ const g=ids.map(id=>openStops(pt).find(x=>x.a===id)).filter(Boolean); lossGo(g.map(x=>x.id),T); vShow(text,ids.map(id=>({s:ath(id).name+' 発進',ng:!g.some(x=>x.a===id)}))); return; }
     // 名前だけ：名前待ちのロスへ古い順に割当
     const un=D.stops.filter(x=>x.p===pt&&!x.a); let k=0;
-    for(const id of ids){ const x=un[k++]; if(x){ addEv('edit',{tg:x.id,a:id,src:'voice'}); parts.push({s:ath(id).name+' ← '+fLoss((x.end??now())-x.t)}); } else parts.push({s:ath(id).name+'：名前未入力の記録なし',ng:1}); }
+    for(const id of ids){ const x=un[k++]; if(x){ addEv('edit',{tg:x.id,a:id,src:'voice'}); parts.push({s:ath(id).name+' ← '+fLoss(lossDur(x))}); } else parts.push({s:ath(id).name+'：名前未入力の記録なし',ng:1}); }
     vShow(text,parts.length?parts:[{s:'選手名なし',ng:1}]); return;
   }
   // メイン：名前パネルと同じく、声の時刻で通過を記録（LAP分の名前は履歴から入れる）
   names.forEach((n,i)=>{ if(times[i]==null)times[i]=(i?times[i-1]:null)??(isFinite(t0)?t0:now());
     { if(D.start==null){parts.push({s:'スタート前',ng:1});return}
-      if(n.type==='ath'){ const e=recordPass(n.id,times[i],'voice'); parts.push({s:ath(n.id).name+(n.fz?'≈':'')+(e?' '+fT(times[i]-D.start):' 重複'),ng:!e}); }
+      if(n.type==='ath'){ const e=recordPass(n.id,times[i],'voice'); parts.push({s:ath(n.id).name+(n.fz?'≈':'')+(e?' '+fT(rel(times[i])):' 重複'),ng:!e}); }
       else { addEv('pass',{t:times[i],a:null,src:'voice'}); parts.push({s:'？'+n.raw+'→名前未入力',ng:1}); } }
   });
   if(!names.length)parts.push({s:'選手名なし',ng:1});
@@ -881,10 +914,10 @@ $('#goLive').onclick=()=>sheet('<h2>本番のレースを作る</h2><p>記録も
 // ================= 描画ループ =================
 function renderAll(){ if(!D)return; buildTiles();
   if(VIEW==='main')renderMain(); if(VIEW==='loss')renderLoss(); if(VIEW==='res')renderRes(); if(VIEW==='log')renderLog();
-  const w=warnings().length; $('#warnBadge').textContent=D.start!=null&&w?w:''; $('#roleChip').textContent=ROLES[dev.role]?.[0]||'担当'; $('#raceName').textContent=R.cfg.name; $('#demoBar').classList.toggle('on',dev.code==='DEMO'); Sync.ui(); }
+  const w=warnings().length; $('#warnBadge').textContent=D.start!=null&&w?w:''; $('#roleChip').textContent=ROLES[dev.role]?.[0]||'担当'; $('#raceName').textContent=R.cfg.name; $('#endBtn').style.display=D.start!=null&&D.endT==null?'':'none'; $('#endBar').classList.toggle('on',D.endT!=null); $('#demoBar').classList.toggle('on',dev.code==='DEMO'); Sync.ui(); }
 function tick(){ if(!D)return; const c=$('#clock');
   if(D.start==null){ c.innerHTML='0:00:00<small>.0</small>'; $('#clockState').textContent='スタート前'; }
-  else{ const [a,b]=fClock(now()-D.start); c.innerHTML=a+'<small>'+b+'</small>'; const fin=D.res.filter(r=>r.fin).length, dnf=D.res.filter(r=>r.dnf).length; $('#clockState').textContent='ゴール '+fin+' / DNF '+dnf+' / 計 '+D.res.length; }
+  else{ const [a,b]=fClock(rel(D.endT??now())); c.innerHTML=a+'<small>'+b+'</small>'; const fin=D.res.filter(r=>r.fin).length, dnf=D.res.filter(r=>r.dnf).length; $('#clockState').textContent=(D.endT!=null?'停止中　':PAUSES.length?'中断 '+fLoss(brkSum())+' を除く　':'')+'ゴール '+fin+' / DNF '+dnf+' / 計 '+D.res.length; }
   $('#clockInfo').textContent=VIEW==='loss'?'ロス '+PT[dev.point]:'';
   if(VIEW==='loss')renderLoss(); }
 setInterval(tick,100);
